@@ -1,0 +1,61 @@
+# TIC self-hosted deployment
+
+This stack serves the existing React site through Nginx and stores enquiries in MongoDB and uploaded files in a Docker volume on the host. It does not use cloud database or file storage. MongoDB is only on an internal Docker network and has no published host port.
+
+## Prerequisites and secrets
+
+Use a Linux server with Docker Compose v2. Point `example.com`, `www.example.com`, and `api.example.com` A/AAAA records at the server. Enable DNSSEC at the authoritative DNS provider, publish CAA records for the certificate authority you use, and disable DNS zone transfers to untrusted hosts. Permit inbound TCP 80 and 443 only; keep SSH restricted to trusted administrator addresses or a VPN. Do not create public DNS records for MongoDB.
+
+Copy `.env.example` to `.env`, set `DOMAIN`, and replace all secrets. Generate long hex-only Mongo credentials and a session secret (for example with `openssl rand -hex 32`). Keep `.env` owner-readable only and out of version control. MongoDB creates a separate application user limited to read/write access on the TIC database; only the backup and Mongo health-check containers use the root credential. `ADMIN_USERS` is a JSON map of username to role and PBKDF2-SHA256 password hash. Generate a hash with:
+
+```sh
+python3 - <<'PY'
+import hashlib, secrets
+salt = secrets.token_bytes(16)
+password = input('Admin password: ').encode()
+digest = hashlib.pbkdf2_hmac('sha256', password, salt, 310000).hex()
+print(f'pbkdf2:310000:{salt.hex()}:{digest}')
+PY
+```
+
+Supported roles are `admin`, `manager`, and `viewer`. Only `admin` may read audit logs. The admin API uses an eight-hour HttpOnly, Secure, SameSite=Strict cookie. Keep account credentials unique and use VPN access controls at the firewall when practical.
+
+## Certificates and startup
+
+Place a valid certificate covering the apex, `www`, and `api` names at `deploy/certs/fullchain.pem` and its private key at `deploy/certs/privkey.pem`, readable by the Nginx container. Obtain and renew certificates using the certificate authority and process approved for the server; schedule renewal before expiry and reload Nginx after certificate replacement. Nginx redirects HTTP to HTTPS. Since Nginx expects certificates at startup, install the first certificate before starting the stack.
+
+Start with `docker compose up -d --build`. Check `docker compose ps` and `docker compose logs --tail=100 nginx api mongo backup`. The public health endpoint is `https://api.example.com/health`. App and proxy logs go to Docker logs; MongoDB health checks ping the database. Configure host monitoring to alert on filesystem usage, container health/restarts, and age of the newest backup directory. Configure Docker log rotation in the host daemon settings.
+
+## Data and backups
+
+MongoDB data is in the `tic_mongo` volume and uploaded files in `tic_uploads`; neither is exposed on a public port. The backup container writes a compressed Mongo archive and uploaded-file archive each day to `BACKUP_DIR`, keeping 30 days locally. Set `BACKUP_DIR` to a mounted host disk with enough capacity. Monitor the backup container logs and alert if the newest complete backup is older than 26 hours.
+
+Copy completed backup directories to a separate physical device on a regular schedule and disconnect or otherwise protect that copy from server compromise. Local backups on the same server are not a substitute for that copy.
+
+Restore procedure (stop the API first, then use the selected backup directory mounted read-only at `/restore`):
+
+```sh
+docker compose stop api
+docker compose run --rm -v "$PWD/20261226T000000Z:/restore:ro" mongo sh -c 'mongorestore --host mongo --drop --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive=/restore/mongodb.archive.gz --gzip'
+docker compose run --rm --no-deps -v "$PWD/20261226T000000Z:/restore:ro" api sh -c 'tar -xzf /restore/uploads.tar.gz -C /data/uploads'
+docker compose up -d api
+```
+
+Replace the example directory with the absolute path to the chosen backup folder. Schedule and record a restore drill, including verification that a known enquiry and uploaded file can be read afterward.
+
+## Availability and internet outages
+
+All application data is written to local MongoDB and the local upload volume. A temporary WAN outage therefore does not erase or interrupt already stored records; remote customers cannot reach the server while its internet link is down. Docker restart policies and health checks restart failed services when the host and Docker daemon remain available. Backups and logs are local-first. Keep an offline physical backup copy as described above.
+
+## Admin API and uploads
+
+The protected dashboard is at `https://www.example.com/admin/`. Admin API routes are proxied internally: POST `/admin/login`, POST `/admin/logout`, GET `/admin/me`, GET `/admin/enquiries`, and GET `/admin/audit`. Enquiry reads are available to `admin`, `manager`, and `viewer`; audit reads require `admin`. The login endpoint has Nginx rate limiting.
+
+POST files as multipart field `file` to `/uploads`. JPEG, PNG, WebP, and PDF are accepted up to `MAX_UPLOAD_BYTES` and stored in the local upload volume under generated names. The endpoint returns an opaque file id; do not expose the upload volume directly through Nginx.
+
+## Operational limitations to address before production
+
+- Replace placeholder company details and sample catalogue content before launch.
+- The backup loop is a simple daily local backup. Arrange the separate physical copy, alerting, and restore drill at the host level.
+- The API login limiter has an in-process fallback; Nginx provides the shared edge rate limit for the single-server deployment. If scaling API replicas, move login throttling to a shared local service.
+- Restrict SSH and admin access with host firewall rules and preferably a VPN allowlist. Only ports 80/443 are published by Compose; MongoDB is never published.

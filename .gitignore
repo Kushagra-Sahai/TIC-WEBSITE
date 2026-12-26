@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+.local-backups/
+frontend/.aistudio/
+deploy/certs/*.pem
+deploy/certs/*.key

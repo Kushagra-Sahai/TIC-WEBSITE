@@ -1,0 +1,6 @@
+{
+  "name": "Travel Info Centre",
+  "description": "Travel Info Centre (TIC), Varanasi — Your Trusted Travel Partner with 25+ years of trusted service in car rentals, pilgrimage tours, corporate mobility, and curated North India itineraries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
