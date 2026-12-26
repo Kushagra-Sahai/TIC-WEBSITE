@@ -166,6 +166,7 @@ export interface PortalEnquiry {
   assignedEmployeeName: string;
   followUpDate: string;
   notes: string;
+  createdAt?: string;
 }
 
 export interface PortalQuotation {
