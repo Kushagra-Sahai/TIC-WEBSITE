@@ -162,6 +162,30 @@ def health():
 
 
 route_attempts: dict[str, list[float]] = {}
+KNOWN_ROUTE_POINTS: tuple[tuple[tuple[str, ...], tuple[float, float]], ...] = (
+    (("varanasi airport", "lal bahadur shastri international", "(vns)"), (82.8593, 25.4524)),
+    (("varanasi cantt", "varanasi junction", "(bsb)"), (82.9873, 25.3301)),
+    (("banaras station", "(bsbs)"), (82.9591, 25.2862)),
+    (("ddu junction", "mughalsarai"), (83.1191, 25.2814)),
+    (("varanasi hotel", "varanasi residence", "local sightseeing"), (83.0060, 25.3176)),
+    (("sarnath",), (83.0257, 25.3811)),
+    (("ayodhya airport", "ayodhya station", "ayodhya"), (82.2040, 26.7990)),
+    (("prayagraj airport", "prayagraj station", "prayagraj"), (81.8463, 25.4358)),
+    (("lucknow airport", "(lko)"), (80.8893, 26.7606)),
+    (("lucknow",), (80.9462, 26.8467)),
+    (("bodh gaya",), (84.9913, 24.6951)),
+    (("chitrakoot",), (80.8500, 25.2000)),
+    (("agra",), (78.0081, 27.1767)),
+    (("mathura", "vrindavan"), (77.6737, 27.4924)),
+)
+
+
+def known_route_point(place: str) -> list[float] | None:
+    normalized = place.strip().casefold()
+    for terms, point in KNOWN_ROUTE_POINTS:
+        if any(term in normalized for term in terms):
+            return [point[0], point[1]]
+    return None
 
 
 def heigit_json(url: str, api_key: str, payload: dict[str, Any] | None = None, *, photon: bool = False) -> dict[str, Any]:
@@ -219,8 +243,8 @@ def route_preview(body: RoutePreview, request: Request):
     recent.append(current)
     route_attempts[ip] = recent
 
-    origin = geocode_route_place(body.pickup.strip(), api_key)
-    destination = geocode_route_place(body.destination.strip(), api_key)
+    origin = known_route_point(body.pickup) or geocode_route_place(body.pickup.strip(), api_key)
+    destination = known_route_point(body.destination) or geocode_route_place(body.destination.strip(), api_key)
     result = heigit_json(
         "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
         api_key,

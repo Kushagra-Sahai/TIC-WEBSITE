@@ -30,7 +30,7 @@ interface LeafletMap {
 interface LeafletApi {
   map(element: HTMLElement, options?: { scrollWheelZoom?: boolean }): LeafletMap;
   tileLayer(url: string, options: { maxZoom: number; attribution: string }): { addTo(map: LeafletMap): void };
-  polyline(points: LatLng[], options: { color: string; weight: number; opacity: number; lineCap: string; lineJoin: string; dashArray?: string }): LeafletPolyline;
+  polyline(points: LatLng[], options: { color: string; weight: number; opacity: number; lineCap: string; lineJoin: string }): LeafletPolyline;
   latLngBounds(points: LatLng[]): unknown;
 }
 declare global {
@@ -41,28 +41,6 @@ interface RouteEstimate {
   distance_km: number;
   duration_minutes: number;
   route_coordinates: [number, number][];
-}
-
-const knownLocationPoints: Array<{ terms: string[]; point: LatLng }> = [
-  { terms: ['varanasi airport', 'lal bahadur shastri international', '(vns)'], point: [25.4524, 82.8593] },
-  { terms: ['varanasi cantt', 'varanasi junction', '(bsb)'], point: [25.3301, 82.9873] },
-  { terms: ['banaras station', '(bsbs)'], point: [25.2862, 82.9591] },
-  { terms: ['ddu junction', 'mughalsarai'], point: [25.2814, 83.1191] },
-  { terms: ['varanasi hotel', 'varanasi residence', 'local sightseeing'], point: [25.3176, 83.006] },
-  { terms: ['sarnath'], point: [25.3811, 83.0257] },
-  { terms: ['ayodhya airport', 'ayodhya station', 'ayodhya'], point: [26.799, 82.204] },
-  { terms: ['prayagraj airport', 'prayagraj station', 'prayagraj'], point: [25.4358, 81.8463] },
-  { terms: ['lucknow airport', '(lko)'], point: [26.7606, 80.8893] },
-  { terms: ['lucknow'], point: [26.8467, 80.9462] },
-  { terms: ['bodh gaya'], point: [24.6951, 84.9913] },
-  { terms: ['chitrakoot'], point: [25.2, 80.85] },
-  { terms: ['agra'], point: [27.1767, 78.0081] },
-  { terms: ['mathura', 'vrindavan'], point: [27.4924, 77.6737] },
-];
-
-function knownPoint(place: string): LatLng | null {
-  const normalized = place.trim().toLowerCase();
-  return knownLocationPoints.find(({ terms }) => terms.some((term) => normalized.includes(term)))?.point ?? null;
 }
 
 const LEAFLET_SCRIPT = 'tic-leaflet-script';
@@ -115,9 +93,6 @@ export function RoutePreviewMap({
   const routeLine = useRef<LeafletPolyline | null>(null);
   const origin = pickup.trim() || 'Varanasi, Uttar Pradesh, India';
   const drop = destination.trim();
-  const fallbackStart = knownPoint(pickup);
-  const fallbackEnd = knownPoint(destination);
-  const fallbackPoints = fallbackStart && fallbackEnd ? [fallbackStart, fallbackEnd] : null;
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}${drop ? `&destination=${encodeURIComponent(drop)}` : ''}&travelmode=driving`;
   const whatsappText = `Hello TIC, I would like to enquire about a ${mode} trip (${origin} to ${drop || 'destination to be confirmed'}) on ${date || 'a flexible date'} at ${pickupTime} for ${passengers} passengers in ${selectedVehicle.name}.`;
 
@@ -159,20 +134,11 @@ export function RoutePreviewMap({
     if (!mapReady || !map || !L) return;
     routeLine.current?.remove();
     routeLine.current = null;
-    const points = estimate?.route_coordinates?.length
-      ? estimate.route_coordinates.map(([longitude, latitude]) => [latitude, longitude] as LatLng)
-      : fallbackPoints;
-    if (!points?.length) return;
-    routeLine.current = L.polyline(points, {
-      color: estimate ? '#0878D1' : '#B78B34',
-      weight: estimate ? 7 : 5,
-      opacity: 0.95,
-      lineCap: 'round',
-      lineJoin: 'round',
-      ...(estimate ? {} : { dashArray: '8 8' }),
-    }).addTo(map);
+    if (!estimate?.route_coordinates?.length) return;
+    const points = estimate.route_coordinates.map(([longitude, latitude]) => [latitude, longitude] as LatLng);
+    routeLine.current = L.polyline(points, { color: '#0878D1', weight: 7, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(map);
     map.fitBounds(L.latLngBounds(points), { padding: [28, 28] });
-  }, [estimate, fallbackPoints, mapReady]);
+  }, [estimate, mapReady]);
 
   async function calculateRoute() {
     if (!pickup.trim() || !drop) {
@@ -212,7 +178,7 @@ export function RoutePreviewMap({
         </div>
       </header>
       <div className="min-h-10 border-b border-[#102C52]/10 px-4 py-2 text-xs" aria-live="polite">
-        {estimate ? <p className="font-semibold text-[#102C52]">Shortest road route: {estimate.distance_km} km · estimated drive: {estimate.duration_minutes} min</p> : routeError && fallbackPoints ? <p className="text-[#102C52]/70">Road route unavailable; dashed line shows the direct line between these places.</p> : routeError ? <p className="text-red-700">{routeError}</p> : calculating ? <p className="text-[#102C52]/60">Calculating shortest road route…</p> : fallbackPoints ? <p className="text-[#102C52]/60">Dashed line marks the places while the road route is calculated.</p> : <p className="text-[#102C52]/60">Distance and driving time calculate automatically when both locations are set.</p>}
+        {estimate ? <p className="font-semibold text-[#102C52]">Shortest road route: {estimate.distance_km} km · estimated drive: {estimate.duration_minutes} min</p> : routeError ? <p className="text-red-700">{routeError}</p> : calculating ? <p className="text-[#102C52]/60">Calculating shortest road route…</p> : <p className="text-[#102C52]/60">Calculating the road route between these locations automatically.</p>}
       </div>
       <div className="relative h-[340px] bg-[#EEF1F5] sm:h-[420px]">
         <div ref={mapElement} className="absolute inset-0" role="img" aria-label={estimate ? `Calculated route, ${estimate.distance_km} kilometres` : 'OpenStreetMap centered on Varanasi'} />
