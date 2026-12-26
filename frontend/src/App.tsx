@@ -21,11 +21,11 @@ import { ContactPage } from './pages/ContactPage';
 import { PrivacyPolicyPage, TermsPage } from './pages/LegalPages';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { AdminPage } from './pages/AdminPage';
+import { StaffPortalApp } from '../tic-staff-portal/src/StaffPortalApp';
 
-export default function App() {
+function PublicRoutes() {
   return (
-    <BrowserRouter>
-      <Layout>
+    <Layout>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/about" element={<AboutPage />} />
@@ -46,10 +46,20 @@ export default function App() {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
           <Route path="/terms-and-conditions" element={<TermsPage />} />
-          <Route path="/admin/*" element={<AdminPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
-      </Layout>
+    </Layout>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/staff/*" element={<StaffPortalApp />} />
+        <Route path="/admin/*" element={<Layout><AdminPage /></Layout>} />
+        <Route path="*" element={<PublicRoutes />} />
+      </Routes>
     </BrowserRouter>
   );
 }

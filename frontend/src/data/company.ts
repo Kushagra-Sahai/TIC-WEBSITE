@@ -50,6 +50,7 @@ export const COMPANY = {
       { label: 'Contact Us', path: '/contact' },
       { label: 'Privacy Policy', path: '/privacy-policy' },
       { label: 'Terms & Conditions', path: '/terms-and-conditions' },
+      { label: 'Staff Portal', path: '/staff/login' },
     ],
   },
 } as const;

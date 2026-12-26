@@ -14,12 +14,13 @@ services:
     restart: unless-stopped
     environment:
       MONGO_URL: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DATABASE}?authSource=${MONGO_DATABASE}
-      MONGO_DATABASE: ${MONGO_DATABASE}
-      SESSION_SECRET: ${SESSION_SECRET}
-      ADMIN_USERS: ${ADMIN_USERS}
+      MONGO_DATABASE: ${MONGO_DATABASE:-tic_database}
+      JWT_SECRET: ${JWT_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://www.example.com}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
-      UPLOAD_DIR: /data/uploads
-    volumes: [tic_uploads:/data/uploads]
+      STORAGE_DIR: /srv/tic/storage
+    volumes: [tic_storage:/srv/tic/storage]
     depends_on:
       mongo: {condition: service_healthy}
     networks: [edge, data]
@@ -35,8 +36,8 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
-      MONGO_INITDB_DATABASE: ${MONGO_DATABASE}
-      MONGO_DATABASE: ${MONGO_DATABASE}
+      MONGO_INITDB_DATABASE: ${MONGO_DATABASE:-tic_database}
+      MONGO_DATABASE: ${MONGO_DATABASE:-tic_database}
       MONGO_APP_USERNAME: ${MONGO_APP_USERNAME}
       MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
     volumes:
@@ -69,7 +70,7 @@ services:
     volumes:
       - ./deploy/backup-loop.sh:/backup/backup-loop.sh:ro
       - ${BACKUP_DIR:-/srv/tic-backups}:/backups
-      - tic_uploads:/uploads:ro
+      - tic_storage:/uploads:ro
     depends_on:
       mongo: {condition: service_healthy}
     networks: [data]
@@ -79,4 +80,4 @@ networks:
     internal: true
 volumes:
   tic_mongo: {}
-  tic_uploads: {}
+  tic_storage: {}

@@ -1,0 +1,211 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRightLeft, Search } from 'lucide-react';
+import { usePortal } from '../context/PortalContext';
+import type { EnquiryStatus, PortalBooking, PortalEnquiry } from '../types';
+import { canPerform, maskPhoneNumber } from '../lib/calculations';
+import { StatusText } from '../components/StatusText';
+
+const ENQUIRY_STATUSES: EnquiryStatus[] = [
+  'New',
+  'Assigned',
+  'Follow-Up',
+  'Quoted',
+  'Converted',
+  'Closed',
+];
+
+export function EnquiriesPage() {
+  const navigate = useNavigate();
+  const { user, permissions, enquiries, setEnquiries, setBookings, staffUsers, logActivity, notify } = usePortal();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+
+  const canAssign = user ? canPerform(permissions, user.role, 'assign') : false;
+  const canViewPhone = user
+    ? ['super-admin', 'admin', 'booking-manager'].includes(user.role)
+    : false;
+
+  const scoped =
+    user?.role === 'employee'
+      ? enquiries.filter((e) => e.assignedEmployeeId === user.id)
+      : enquiries;
+
+  const filtered = scoped.filter((e) => {
+    const matchSearch =
+      !search.trim() ||
+      e.enquiryCode.toLowerCase().includes(search.toLowerCase()) ||
+      e.customerName.toLowerCase().includes(search.toLowerCase()) ||
+      e.destination.toLowerCase().includes(search.toLowerCase());
+    const matchStatus = statusFilter === 'All' || e.status === statusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const convertToBooking = (enq: PortalEnquiry) => {
+    const now = new Date();
+    const ref = `TIC-BK-${String(now.getTime()).slice(-6)}`;
+    const newBooking: PortalBooking = {
+      id: `bk-${Date.now()}`,
+      reference: ref,
+      customerId: `cust-${Date.now()}`,
+      customerName: enq.customerName,
+      customerPhone: enq.phone,
+      serviceCategory: enq.type,
+      pickup: 'Varanasi (TBD)',
+      destination: enq.destination,
+      travelDate: enq.travelDate,
+      pickupTime: '08:00 AM',
+      passengers: 4,
+      assignedEmployeeId: enq.assignedEmployeeId,
+      assignedEmployeeName: enq.assignedEmployeeName,
+      quotedFare: 0,
+      status: 'New',
+      notes: `Converted from ${enq.enquiryCode}. ${enq.notes}`,
+      history: [
+        {
+          timestamp: `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`,
+          actor: user?.name ?? 'Staff',
+          action: `Converted from enquiry ${enq.enquiryCode}`,
+        },
+      ],
+    };
+    setBookings((prev) => [newBooking, ...prev]);
+    setEnquiries((prev) =>
+      prev.map((item) => (item.id === enq.id ? { ...item, status: 'Converted' } : item))
+    );
+    logActivity('Converted Enquiry', 'Enquiries', `${enq.enquiryCode} -> ${ref}`);
+    notify('Converted to Booking', `${enq.enquiryCode} created ${ref}.`);
+    navigate(`/staff/bookings/${newBooking.id}`);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-[#0B1D35]">Enquiries & Follow-Ups</h1>
+        <p className="text-sm text-slate-600 mt-0.5">
+          Assign incoming travel enquiries, manage follow-ups, and convert confirmed leads directly into bookings.
+        </p>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-sm p-4 flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by code, customer, or destination..."
+            className="w-full h-9 rounded-sm border border-slate-300 pl-9 pr-3 text-xs focus:border-[#102C52] focus:outline-none"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="h-9 rounded-sm border border-slate-300 bg-white px-3 text-xs"
+        >
+          <option value="All">All Statuses</option>
+          {ENQUIRY_STATUSES.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3 text-left font-semibold">Code</th>
+                <th className="px-4 py-3 text-left font-semibold">Enquiry</th>
+                <th className="px-4 py-3 text-left font-semibold">Destination / Date</th>
+                <th className="px-4 py-3 text-left font-semibold">Assigned Staff</th>
+                <th className="px-4 py-3 text-left font-semibold">Status</th>
+                <th className="px-4 py-3 text-right font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.map((enq) => (
+                <tr key={enq.id} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-3 font-mono text-xs font-semibold text-[#102C52]">
+                    {enq.enquiryCode}
+                    <div className="text-[11px] text-slate-500 font-sans font-normal mt-0.5 tabular-nums">
+                      Follow up: {enq.followUpDate}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-900">{enq.customerName}</div>
+                    <div className="text-xs text-slate-500 tabular-nums">
+                      {maskPhoneNumber(enq.phone, canViewPhone)} · {enq.type}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    <div className="font-medium text-slate-800">{enq.destination}</div>
+                    <div className="text-slate-500 tabular-nums">Travel: {enq.travelDate}</div>
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    {canAssign ? (
+                      <select
+                        value={enq.assignedEmployeeId}
+                        onChange={(e) => {
+                          const staff = staffUsers.find((s) => s.id === e.target.value);
+                          if (!staff) return;
+                          setEnquiries((prev) =>
+                            prev.map((item) =>
+                              item.id === enq.id
+                                ? { ...item, assignedEmployeeId: staff.id, assignedEmployeeName: staff.name }
+                                : item
+                            )
+                          );
+                          notify('Enquiry assigned', `${enq.enquiryCode} assigned to ${staff.name}.`);
+                        }}
+                        className="h-8 rounded-sm border border-slate-300 bg-white px-2 text-xs"
+                      >
+                        {staffUsers.filter((s) => s.active).map((s) => (
+                          <option key={s.id} value={s.id}>{s.name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-slate-700">{enq.assignedEmployeeName}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    {enq.status === 'Converted' ? (
+                      <StatusText status={enq.status} />
+                    ) : (
+                      <select
+                        value={enq.status}
+                        onChange={(e) => {
+                          const next = e.target.value as EnquiryStatus;
+                          setEnquiries((prev) =>
+                            prev.map((item) => (item.id === enq.id ? { ...item, status: next } : item))
+                          );
+                          notify('Status updated', `${enq.enquiryCode} -> ${next}`);
+                        }}
+                        className="h-8 rounded-sm border border-slate-300 bg-white px-2 text-xs"
+                      >
+                        {ENQUIRY_STATUSES.map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {enq.status !== 'Converted' && (
+                      <button
+                        type="button"
+                        onClick={() => convertToBooking(enq)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-sm bg-[#102C52] text-white hover:bg-[#0B1D35] whitespace-nowrap"
+                      >
+                        <ArrowRightLeft className="h-3 w-3" /> Convert
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
