@@ -1,10 +1,12 @@
 import React from 'react';
-import { CheckCircle2, Database, HardDrive, RefreshCw, Server } from 'lucide-react';
+import { CheckCircle2, Database, HardDrive, Server } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 
 export function SystemMonitoringPage() {
-  const { systemHealth, triggerDemoBackup } = usePortal();
-  const storagePct = Math.round((systemHealth.storageUsedGb / systemHealth.storageTotalGb) * 100);
+  const { systemHealth } = usePortal();
+  const storagePct = systemHealth.storageTotalGb > 0
+    ? Math.round((systemHealth.storageUsedGb / systemHealth.storageTotalGb) * 100)
+    : 0;
 
   return (
     <div className="space-y-5">
@@ -15,16 +17,9 @@ export function SystemMonitoringPage() {
           </p>
           <h1 className="text-2xl font-bold text-[#0B1D35] mt-0.5">System Health & Backups</h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Simulated infrastructure status snapshot. No live credentials, secrets, or server keys are displayed.
+            Live server metrics will appear after the monitoring API is connected.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={triggerDemoBackup}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-sm bg-[#102C52] text-white hover:bg-[#0B1D35]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Trigger Demo Backup
-        </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -33,8 +28,8 @@ export function SystemMonitoringPage() {
             <span>Backend API Service</span>
             <Server className="h-4 w-4 text-[#102C52]" />
           </div>
-          <p className="text-lg font-bold text-emerald-700 inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-5 w-5" /> {systemHealth.apiStatus}
+          <p className={`text-lg font-bold inline-flex items-center gap-1.5 ${systemHealth.apiStatus === 'Operational' ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {systemHealth.apiStatus === 'Operational' && <CheckCircle2 className="h-5 w-5" />} {systemHealth.apiStatus}
           </p>
           <p className="text-xs text-slate-500">Uptime: {systemHealth.uptime}</p>
         </div>
@@ -71,7 +66,7 @@ export function SystemMonitoringPage() {
           Last completed backup: <strong className="text-slate-900 tabular-nums">{systemHealth.lastBackupTime}</strong>
         </p>
         <p className="text-slate-500">
-          In production, connect this view to a protected server endpoint returning read-only telemetry.
+          Backup and monitoring values remain unavailable until the protected server endpoints are connected.
         </p>
       </div>
     </div>

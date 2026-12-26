@@ -63,7 +63,7 @@ export function SuperAdminDashboardPage() {
   }, [dateRange]);
 
   const totalRevenue = useMemo(
-    () => invoices.reduce((sum, inv) => sum + inv.totalAmount, 0) + 542475,
+    () => invoices.reduce((sum, inv) => sum + inv.totalAmount, 0),
     [invoices]
   );
   const outstandingTotal = useMemo(
@@ -72,7 +72,7 @@ export function SuperAdminDashboardPage() {
   );
 
   const kpis = [
-    { label: 'Total Revenue (Demo)', value: formatINR(totalRevenue), note: '+14.2% vs prior period' },
+    { label: 'Total Revenue', value: formatINR(totalRevenue), note: 'Recorded invoices' },
     { label: 'Total Bookings', value: String(filteredBookings.length), note: 'Across selected filter' },
     {
       label: 'Pending Bookings',
@@ -87,7 +87,7 @@ export function SuperAdminDashboardPage() {
     {
       label: 'Completed Trips',
       value: String(filteredBookings.filter((b) => b.status === 'Completed').length),
-      note: 'Sample history',
+      note: 'Recorded bookings',
     },
     { label: 'Total Customers', value: String(customers.length), note: 'Active profiles' },
     {
@@ -174,7 +174,7 @@ export function SuperAdminDashboardPage() {
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-sm p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-bold text-[#0B1D35]">Monthly Revenue (INR)</h2>
-            <span className="text-[11px] text-slate-500">Sample Data</span>
+            <span className="text-[11px] text-slate-500">Live records appear here when connected</span>
           </div>
           <div className="h-[260px] w-full">
             <ResponsiveContainer width="100%" height="100%">

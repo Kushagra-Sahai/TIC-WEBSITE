@@ -97,7 +97,6 @@ interface PortalContextValue {
   contentSections: ContentSectionItem[];
   setContentSections: React.Dispatch<React.SetStateAction<ContentSectionItem[]>>;
   systemHealth: SystemHealthData;
-  triggerDemoBackup: () => void;
 }
 
 const PortalContext = createContext<PortalContextValue | null>(null);
@@ -206,17 +205,6 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     notify('Profile updated', 'Changes saved locally for this demo session.');
   };
 
-  const triggerDemoBackup = () => {
-    const now = new Date();
-    setSystemHealth((prev) => ({
-      ...prev,
-      lastBackupTime: `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)} IST (Simulated)`,
-      backupStatus: 'Healthy',
-    }));
-    logActivity('Triggered Demo Backup', 'System', 'Simulated snapshot backup completed');
-    notify('Backup simulation complete', 'No real server backup was executed in demo mode.');
-  };
-
   return (
     <PortalContext.Provider
       value={{
@@ -262,7 +250,6 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         contentSections,
         setContentSections,
         systemHealth,
-        triggerDemoBackup,
       }}
     >
       {children}

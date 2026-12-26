@@ -431,10 +431,9 @@ export function PortalLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Demo Banner */}
         <div className="border-b border-[#C8A65D]/30 bg-[#C8A65D]/10 px-4 sm:px-6 py-1.5 text-[11px] text-[#102C52] flex items-center justify-between gap-2 print:hidden">
           <span>
-            <strong>Demo Mode:</strong> Internal portal operating on local sample data. No backend server connected.
+            <strong>Live records are not connected yet.</strong> Portal lists and reports will populate when the business API is connected.
           </span>
           <span className="hidden sm:inline text-[#102C52]/70 tabular-nums">
             {user?.roleLabel} · {user?.employeeId}
