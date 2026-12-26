@@ -216,7 +216,7 @@ def route_preview(body: RoutePreview, request: Request):
     result = heigit_json(
         "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
         api_key,
-        {"coordinates": [origin, destination], "instructions": False},
+        {"coordinates": [origin, destination], "preference": "shortest", "instructions": False},
     )
     features = result.get("features")
     if not isinstance(features, list) or not features:

@@ -170,7 +170,7 @@ export function RoutePreviewMap({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={calculateRoute} disabled={calculating} className="rounded-sm bg-[#102C52] px-3 py-2 text-xs font-semibold text-white disabled:cursor-wait disabled:opacity-60">
-            {calculating ? 'Calculating…' : 'Calculate route'}
+            {calculating ? 'Calculating…' : 'Find shortest route'}
           </button>
           <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#102C52] underline underline-offset-4">
             Open directions <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -178,7 +178,7 @@ export function RoutePreviewMap({
         </div>
       </header>
       <div className="min-h-10 border-b border-[#102C52]/10 px-4 py-2 text-xs" aria-live="polite">
-        {estimate ? <p className="font-semibold text-[#102C52]">Road distance: {estimate.distance_km} km · estimated drive: {estimate.duration_minutes} min</p> : routeError ? <p className="text-red-700">{routeError}</p> : <p className="text-[#102C52]/60">Enter pickup and destination, then select Calculate route.</p>}
+        {estimate ? <p className="font-semibold text-[#102C52]">Shortest road route: {estimate.distance_km} km · estimated drive: {estimate.duration_minutes} min</p> : routeError ? <p className="text-red-700">{routeError}</p> : <p className="text-[#102C52]/60">Enter pickup and destination, then find the shortest road route.</p>}
       </div>
       <div className="relative h-[340px] bg-[#EEF1F5] sm:h-[420px]">
         <div ref={mapElement} className="absolute inset-0" role="img" aria-label={estimate ? `Calculated route, ${estimate.distance_km} kilometres` : 'OpenStreetMap centered on Varanasi'} />
