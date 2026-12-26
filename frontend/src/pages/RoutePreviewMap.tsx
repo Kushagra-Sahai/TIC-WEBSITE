@@ -172,9 +172,6 @@ export function RoutePreviewMap({
           <span>OpenStreetMap · Varanasi</span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={calculateRoute} disabled={calculating} className="rounded-sm bg-[#102C52] px-3 py-2 text-xs font-semibold text-white disabled:cursor-wait disabled:opacity-60">
-            {calculating ? 'Calculating…' : 'Recalculate route'}
-          </button>
           <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#102C52] underline underline-offset-4">
             Open directions <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
