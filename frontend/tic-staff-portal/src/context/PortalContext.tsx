@@ -40,6 +40,7 @@ import {
   INITIAL_VEHICLES,
 } from '../data/mockData';
 import { authenticateStaffDemo, type LoginResponse } from '../lib/api';
+import { apiUrl } from '../../../src/lib/api';
 
 export interface ToastMessage {
   id: string;
@@ -52,7 +53,7 @@ type SafeStaffUser = Omit<StaffUser, 'passwordDemo'>;
 
 interface PortalContextValue {
   user: SafeStaffUser | null;
-  login: (employeeId: string, password: string) => Promise<LoginResponse>;
+  login: (name: string, password: string) => Promise<LoginResponse>;
   logout: () => void;
   updateProfile: (updates: Partial<Pick<SafeStaffUser, 'name' | 'email' | 'phone' | 'shift'>>) => void;
 
@@ -101,7 +102,7 @@ interface PortalContextValue {
 
 const PortalContext = createContext<PortalContextValue | null>(null);
 
-const SESSION_KEY = 'tic_staff_portal_demo_user';
+const SESSION_KEY = 'tic_staff_portal_user_v2';
 
 export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SafeStaffUser | null>(() => {
@@ -164,8 +165,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     ]);
   };
 
-  const login = async (employeeId: string, password: string): Promise<LoginResponse> => {
-    const res = await authenticateStaffDemo(employeeId, password, staffUsers);
+  const login = async (name: string, password: string): Promise<LoginResponse> => {
+    const res = await authenticateStaffDemo(name, password, staffUsers);
     if (res.ok && res.user) {
       setUser(res.user);
       try {
@@ -185,7 +186,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    notify('Signed out', 'Your demo portal session has ended.', 'default');
+    if (user?.name.toLocaleLowerCase() === 'amit sahai') {
+      void fetch(apiUrl('/admin/logout'), { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' } });
+    }
+    notify('Signed out', 'Your staff portal session has ended.', 'default');
   };
 
   const updateProfile = (updates: Partial<Pick<SafeStaffUser, 'name' | 'email' | 'phone' | 'shift'>>) => {

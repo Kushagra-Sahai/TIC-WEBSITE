@@ -32,7 +32,7 @@ export const INITIAL_STAFF_USERS: StaffUser[] = [
   {
     id: 'usr-sa-1',
     employeeId: 'TIC-SA-001',
-    name: 'Rajendra Prasad Verma',
+    name: 'Amit Sahai',
     email: 'ticvns@gmail.com',
     phone: '9795903030',
     department: 'Executive Management',
@@ -42,7 +42,7 @@ export const INITIAL_STAFF_USERS: StaffUser[] = [
     joinedDate: '2001-04-12',
     lastLogin: 'Today, 09:12 AM',
     shift: 'Full Access',
-    passwordDemo: 'TicAdmin@2026',
+    passwordDemo: '',
   },
   {
     id: 'usr-ad-1',

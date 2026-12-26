@@ -1,4 +1,5 @@
 import type { PortalRole, StaffUser } from '../types';
+import { apiUrl } from '../../../src/lib/api';
 
 /**
  * Prepared API integration boundary for future backend connectivity.
@@ -18,13 +19,33 @@ export interface LoginResponse {
 }
 
 export async function authenticateStaffDemo(
-  employeeId: string,
+  name: string,
   password: string,
   directory: StaffUser[]
 ): Promise<LoginResponse> {
+  const normalizedName = name.trim().toLocaleLowerCase();
+
+  if (normalizedName === 'amit sahai') {
+    try {
+      const response = await fetch(apiUrl('/admin/login'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'amit sahai', password }),
+      });
+      if (!response.ok) return { ok: false, error: 'invalid' };
+      const owner = directory.find((item) => item.role === 'super-admin');
+      if (!owner) return { ok: false, error: 'disabled' };
+      const { passwordDemo: _ignored, ...safeUser } = owner;
+      void _ignored;
+      return { ok: true, user: safeUser, redirectTo: '/staff/super-admin/dashboard' };
+    } catch {
+      return { ok: false, error: 'invalid' };
+    }
+  }
+
   await new Promise((r) => setTimeout(r, 550));
-  const normalized = employeeId.trim().toUpperCase();
-  const user = directory.find((u) => u.employeeId.toUpperCase() === normalized);
+  const user = directory.find((u) => u.name.trim().toLocaleLowerCase() === normalizedName);
 
   if (!user || user.passwordDemo !== password) {
     return { ok: false, error: 'invalid' };
