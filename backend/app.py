@@ -10,6 +10,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request as UrlRequest, urlopen
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
@@ -97,6 +100,11 @@ class Login(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class RoutePreview(BaseModel):
+    pickup: str = Field(min_length=2, max_length=200)
+    destination: str = Field(min_length=2, max_length=200)
+
+
 def now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -151,6 +159,80 @@ def health():
         return {"status": "ok", "database": "ok"}
     except PyMongoError:
         raise HTTPException(503, "Database unavailable")
+
+
+route_attempts: dict[str, list[float]] = {}
+
+
+def heigit_json(url: str, api_key: str, payload: dict[str, Any] | None = None, *, photon: bool = False) -> dict[str, Any]:
+    headers = {"Accept": "application/json", "User-Agent": "TIC-Website-RoutePreview/1.0"}
+    if photon:
+        headers["Authorization"] = f"apikey {api_key}"
+    else:
+        headers["Authorization"] = api_key
+        headers["Content-Type"] = "application/json"
+    body = json.dumps(payload).encode() if payload is not None else None
+    request = UrlRequest(url, data=body, headers=headers, method="POST" if body is not None else "GET")
+    try:
+        with urlopen(request, timeout=10) as response:
+            result = json.loads(response.read(2_000_000))
+    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, OSError) as error:
+        log.warning("route_provider_request_failed provider=%s error=%s", "photon" if photon else "directions", type(error).__name__)
+        raise HTTPException(503, "Road distance is temporarily unavailable. Please use Open directions.") from error
+    if not isinstance(result, dict):
+        raise HTTPException(503, "Road distance is temporarily unavailable. Please use Open directions.")
+    return result
+
+
+def geocode_route_place(place: str, api_key: str) -> list[float]:
+    query = urlencode({"q": place, "limit": 1, "countrycode": "IN", "lat": 25.3176, "lon": 83.0060, "zoom": 8, "location_bias_scale": 0.2})
+    result = heigit_json(f"https://api.heigit.org/photon/v1/api?{query}", api_key, photon=True)
+    features = result.get("features")
+    if not isinstance(features, list) or not features:
+        raise HTTPException(422, f"Could not find a road location for: {place}")
+    geometry = features[0].get("geometry", {})
+    coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+    if not isinstance(coordinates, list) or len(coordinates) < 2:
+        raise HTTPException(422, f"Could not find a road location for: {place}")
+    return [float(coordinates[0]), float(coordinates[1])]
+
+
+@app.post("/routes/preview")
+def route_preview(body: RoutePreview, request: Request):
+    api_key = os.getenv("ORS_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(503, "Distance lookup is not configured yet. Please use Open directions.")
+
+    ip = request.client.host if request.client else "unknown"
+    current = time.time()
+    recent = [stamp for stamp in route_attempts.get(ip, []) if stamp > current - 60]
+    if len(recent) >= 6:
+        raise HTTPException(429, "Please wait a moment before calculating another route.")
+    recent.append(current)
+    route_attempts[ip] = recent
+
+    origin = geocode_route_place(body.pickup.strip(), api_key)
+    destination = geocode_route_place(body.destination.strip(), api_key)
+    result = heigit_json(
+        "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
+        api_key,
+        {"coordinates": [origin, destination], "instructions": False},
+    )
+    features = result.get("features")
+    if not isinstance(features, list) or not features:
+        raise HTTPException(422, "No driving route was found for those locations.")
+    properties = features[0].get("properties", {})
+    summary = properties.get("summary", {}) if isinstance(properties, dict) else {}
+    try:
+        distance_m = float(summary["distance"])
+        duration_s = float(summary["duration"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(503, "The routing service returned an incomplete result.")
+    return {
+        "distance_km": round(distance_m / 1000, 1),
+        "duration_minutes": max(1, round(duration_s / 60)),
+        "provider": "openrouteservice",
+    }
 
 
 @app.post("/enquiries/booking", status_code=201)

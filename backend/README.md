@@ -4,7 +4,7 @@ This package is the self-hosted API foundation for the TIC staff system. Run it 
 
 ## Configuration
 
-Required: `MONGO_URL`, `MONGO_DATABASE`, and `JWT_SECRET` (or the legacy `SESSION_SECRET`). Set `CORS_ORIGINS` to exact trusted HTTPS origins. Storage paths should be mounted from persistent host storage.
+Required: `MONGO_URL`, `MONGO_DATABASE`, and `JWT_SECRET` (or the legacy `SESSION_SECRET`). Set `CORS_ORIGINS` to exact trusted HTTPS origins. Storage paths should be mounted from persistent host storage. For road distance estimates, configure `ORS_API_KEY` on the backend host only; never put it in frontend `VITE_*` variables.
 
 ## First Super Admin
 
@@ -13,6 +13,7 @@ After MongoDB is healthy, run `python scripts/create_superadmin.py` inside the A
 ## Routes currently available
 
 - `GET /health`
+- `POST /routes/preview` (estimated driving distance and duration, using HeiGIT openrouteservice)
 - `POST /api/v1/staff/auth/login`, `refresh`, `logout`, `GET /api/v1/staff/auth/me`
 - Employee create/list/read/update/status/password-reset routes under `/api/v1/staff/employees`
 - Booking create/list/read/status/assign/internal-note routes under `/api/v1/bookings`
