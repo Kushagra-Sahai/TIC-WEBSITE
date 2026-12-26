@@ -21,7 +21,7 @@ from pymongo.errors import PyMongoError
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("tic-api")
-MONGO_URL = os.environ["MONGO_URL"]
+MONGO_URL = os.getenv("MONGO_URL") or os.environ["MONGODB_URI"]
 SESSION_SECRET = os.environ["SESSION_SECRET"].encode()
 ADMIN_USERS = json.loads(os.environ["ADMIN_USERS"])
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/data/uploads"))
