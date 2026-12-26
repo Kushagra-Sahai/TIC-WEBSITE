@@ -166,10 +166,8 @@ route_attempts: dict[str, list[float]] = {}
 
 def heigit_json(url: str, api_key: str, payload: dict[str, Any] | None = None, *, photon: bool = False) -> dict[str, Any]:
     headers = {"Accept": "application/json", "User-Agent": "TIC-Website-RoutePreview/1.0"}
-    if photon:
-        headers["Authorization"] = f"apikey {api_key}"
-    else:
-        headers["Authorization"] = api_key
+    headers["Authorization"] = api_key
+    if not photon:
         headers["Content-Type"] = "application/json"
     body = json.dumps(payload).encode() if payload is not None else None
     request = UrlRequest(url, data=body, headers=headers, method="POST" if body is not None else "GET")
