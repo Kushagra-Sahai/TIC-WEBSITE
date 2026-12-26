@@ -223,14 +223,24 @@ def route_preview(body: RoutePreview, request: Request):
         raise HTTPException(422, "No driving route was found for those locations.")
     properties = features[0].get("properties", {})
     summary = properties.get("summary", {}) if isinstance(properties, dict) else {}
+    geometry = features[0].get("geometry", {})
+    coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+    if not isinstance(coordinates, list) or len(coordinates) < 2:
+        raise HTTPException(503, "The routing service returned an incomplete route.")
+    if len(coordinates) > 2500:
+        coordinates = [coordinates[round(index * (len(coordinates) - 1) / 2499)] for index in range(2500)]
     try:
         distance_m = float(summary["distance"])
         duration_s = float(summary["duration"])
+        route_coordinates = [[float(point[0]), float(point[1])] for point in coordinates if isinstance(point, list) and len(point) >= 2]
     except (KeyError, TypeError, ValueError):
         raise HTTPException(503, "The routing service returned an incomplete result.")
+    if len(route_coordinates) < 2:
+        raise HTTPException(503, "The routing service returned an incomplete route.")
     return {
         "distance_km": round(distance_m / 1000, 1),
         "duration_minutes": max(1, round(duration_s / 60)),
+        "route_coordinates": route_coordinates,
         "provider": "openrouteservice",
     }
 
