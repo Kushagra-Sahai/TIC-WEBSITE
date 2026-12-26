@@ -1,3 +1,4 @@
+import os
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 from .config import settings
@@ -12,7 +13,15 @@ def ensure_indexes() -> None:
     db.refresh_sessions.create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
     db.bookings.create_index([("reference", ASCENDING)], unique=True)
     db.bookings.create_index([("created_at", DESCENDING)])
+    db.bookings.create_index([("trip_id", ASCENDING)], sparse=True)
     db.customers.create_index([("phone", ASCENDING)])
     db.invoices.create_index([("invoice_number", ASCENDING)], unique=True)
-    for name in ("vehicles", "drivers", "trips", "enquiries", "quotations", "payments", "tasks", "activity_logs", "audit_logs"):
+    db.trips.create_index([("reference", ASCENDING)], unique=True)
+    db.trips.create_index([("driver_id", ASCENDING), ("scheduled_start", ASCENDING), ("scheduled_end", ASCENDING)])
+    db.trips.create_index([("vehicle_id", ASCENDING), ("scheduled_start", ASCENDING), ("scheduled_end", ASCENDING)])
+    db.trips.create_index([("status", ASCENDING), ("scheduled_start", ASCENDING)])
+    db.gps_history.create_index([("trip_id", ASCENDING), ("timestamp", ASCENDING)])
+    db.gps_history.create_index([("timestamp", ASCENDING)], expireAfterSeconds=int(os.getenv("GPS_RETENTION_DAYS", "180")) * 86400)
+    db.tracking_sessions.create_index([("trip_id", ASCENDING), ("active", ASCENDING)])
+    for name in ("vehicles", "drivers", "enquiries", "quotations", "payments", "tasks", "activity_logs", "audit_logs"):
         db[name].create_index([("created_at", DESCENDING)])

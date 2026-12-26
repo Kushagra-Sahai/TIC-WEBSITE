@@ -1,6 +1,6 @@
 ROLE_PERMISSIONS = {
     "super-admin": {"*"},
-    "admin": {"bookings:*", "customers:*", "vehicles:*", "drivers:*", "enquiries:*", "quotations:*", "invoices:read", "packages:*", "destinations:*", "employees:create", "employees:read", "employees:update", "employees:deactivate", "employees:reset_password"},
+    "admin": {"bookings:*", "customers:*", "vehicles:*", "drivers:*", "trips:*", "fare_config:read", "enquiries:*", "quotations:*", "invoices:read", "packages:*", "destinations:*", "employees:create", "employees:read", "employees:update", "employees:deactivate", "employees:reset_password"},
     "booking-manager": {"bookings:*", "customers:read", "enquiries:*", "trips:*"},
     "accounts-manager": {"quotations:*", "invoices:*", "payments:*", "reports:read"},
     "fleet-manager": {"vehicles:*", "drivers:*", "trips:*"},

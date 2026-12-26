@@ -15,12 +15,13 @@ from urllib.parse import urlencode
 from urllib.request import Request as UrlRequest, urlopen
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
+from route_service import RouteProviderError, geocode as osm_geocode, optimize as osm_optimize, reverse_geocode, route as osm_route
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("tic-api")
@@ -103,6 +104,12 @@ class Login(BaseModel):
 class RoutePreview(BaseModel):
     pickup: str = Field(min_length=2, max_length=200)
     destination: str = Field(min_length=2, max_length=200)
+    stops: list[str] = Field(default_factory=list, max_length=10)
+
+
+class TextRouteOptimize(BaseModel):
+    locations: list[str] = Field(min_length=2, max_length=12)
+    preserve_order: bool = False
 
 
 def now() -> datetime:
@@ -188,53 +195,9 @@ def known_route_point(place: str) -> list[float] | None:
     return None
 
 
-def heigit_json(url: str, api_key: str, payload: dict[str, Any] | None = None, *, photon: bool = False) -> dict[str, Any]:
-    headers = {"Accept": "application/json", "User-Agent": "TIC-Website-RoutePreview/1.0"}
-    headers["Authorization"] = api_key
-    if not photon:
-        headers["Content-Type"] = "application/json"
-    body = json.dumps(payload).encode() if payload is not None else None
-    request = UrlRequest(url, data=body, headers=headers, method="POST" if body is not None else "GET")
-    try:
-        with urlopen(request, timeout=10) as response:
-            result = json.loads(response.read(2_000_000))
-    except HTTPError as error:
-        provider = "photon" if photon else "directions"
-        log.warning("route_provider_request_failed provider=%s status=%d", provider, error.code)
-        if error.code in {401, 403}:
-            detail = "The free route-service key was rejected. Check ORS_API_KEY in Vercel and redeploy the backend."
-        elif error.code == 429:
-            detail = "The free route-service limit was reached. Please try again later."
-        else:
-            detail = "The route service is temporarily unavailable. Please try again shortly."
-        raise HTTPException(503, detail) from error
-    except (URLError, TimeoutError, json.JSONDecodeError, OSError) as error:
-        log.warning("route_provider_request_failed provider=%s error=%s", "photon" if photon else "directions", type(error).__name__)
-        raise HTTPException(503, "The route service is temporarily unavailable. Please try again shortly.") from error
-    if not isinstance(result, dict):
-        raise HTTPException(503, "Road distance is temporarily unavailable. Please use Open directions.")
-    return result
-
-
-def geocode_route_place(place: str, api_key: str) -> list[float]:
-    query = urlencode({"q": place, "limit": 1, "countrycode": "IN", "lat": 25.3176, "lon": 83.0060, "zoom": 8, "location_bias_scale": 0.2})
-    result = heigit_json(f"https://api.heigit.org/photon/v1/api?{query}", api_key, photon=True)
-    features = result.get("features")
-    if not isinstance(features, list) or not features:
-        raise HTTPException(422, f"Could not find a road location for: {place}")
-    geometry = features[0].get("geometry", {})
-    coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
-    if not isinstance(coordinates, list) or len(coordinates) < 2:
-        raise HTTPException(422, f"Could not find a road location for: {place}")
-    return [float(coordinates[0]), float(coordinates[1])]
-
-
 @app.post("/routes/preview")
+@app.post("/api/v1/maps/routes/preview")
 def route_preview(body: RoutePreview, request: Request):
-    api_key = os.getenv("ORS_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(503, "Distance lookup is not configured yet. Please use Open directions.")
-
     ip = request.client.host if request.client else "unknown"
     current = time.time()
     recent = [stamp for stamp in route_attempts.get(ip, []) if stamp > current - 60]
@@ -243,38 +206,101 @@ def route_preview(body: RoutePreview, request: Request):
     recent.append(current)
     route_attempts[ip] = recent
 
-    origin = known_route_point(body.pickup) or geocode_route_place(body.pickup.strip(), api_key)
-    destination = known_route_point(body.destination) or geocode_route_place(body.destination.strip(), api_key)
-    result = heigit_json(
-        "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
-        api_key,
-        {"coordinates": [origin, destination], "preference": "shortest", "instructions": False},
-    )
-    features = result.get("features")
-    if not isinstance(features, list) or not features:
-        raise HTTPException(422, "No driving route was found for those locations.")
-    properties = features[0].get("properties", {})
-    summary = properties.get("summary", {}) if isinstance(properties, dict) else {}
-    geometry = features[0].get("geometry", {})
-    coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
-    if not isinstance(coordinates, list) or len(coordinates) < 2:
-        raise HTTPException(503, "The routing service returned an incomplete route.")
-    if len(coordinates) > 2500:
-        coordinates = [coordinates[round(index * (len(coordinates) - 1) / 2499)] for index in range(2500)]
     try:
-        distance_m = float(summary["distance"])
-        duration_s = float(summary["duration"])
-        route_coordinates = [[float(point[0]), float(point[1])] for point in coordinates if isinstance(point, list) and len(point) >= 2]
-    except (KeyError, TypeError, ValueError):
-        raise HTTPException(503, "The routing service returned an incomplete result.")
-    if len(route_coordinates) < 2:
-        raise HTTPException(503, "The routing service returned an incomplete route.")
+        origin = known_route_point(body.pickup)
+        destination = known_route_point(body.destination)
+        if origin is None:
+            found = osm_geocode(body.pickup.strip(), limit=1, near=(25.3176, 83.0060))
+            if not found:
+                raise HTTPException(422, f"Could not find a road location for: {body.pickup}")
+            origin = [found[0]["longitude"], found[0]["latitude"]]
+        if destination is None:
+            found = osm_geocode(body.destination.strip(), limit=1, near=(25.3176, 83.0060))
+            if not found:
+                raise HTTPException(422, f"Could not find a road location for: {body.destination}")
+            destination = [found[0]["longitude"], found[0]["latitude"]]
+        points = [(origin[0], origin[1])]
+        for stop in body.stops:
+            point = known_route_point(stop)
+            if point is None:
+                found = osm_geocode(stop.strip(), limit=1, near=(25.3176, 83.0060))
+                if not found:
+                    raise HTTPException(422, f"Could not find a road location for: {stop}")
+                point = [found[0]["longitude"], found[0]["latitude"]]
+            points.append((point[0], point[1]))
+        points.append((destination[0], destination[1]))
+        route_result = osm_route(points, alternatives=True, steps=True)
+    except RouteProviderError as error:
+        log.warning("osm_route_preview_unavailable error=%s", str(error))
+        raise HTTPException(503, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    item = route_result["routes"][0]
     return {
-        "distance_km": round(distance_m / 1000, 1),
-        "duration_minutes": max(1, round(duration_s / 60)),
-        "route_coordinates": route_coordinates,
-        "provider": "openrouteservice",
+        "distance_km": item["distance_km"],
+        "duration_minutes": item["duration_minutes"],
+        "route_coordinates": item["route_coordinates"],
+        "instructions": item["instructions"],
+        "alternatives": route_result["routes"][1:],
+        "provider": route_result["provider"],
     }
+
+
+@app.get("/api/v1/maps/search")
+@app.get("/api/v1/maps/geocode")
+def map_search(query: str = Query(min_length=2, max_length=200), limit: int = Query(5, ge=1, le=5)):
+    try:
+        return {"items": osm_geocode(query, limit=limit, near=(25.3176, 83.0060)), "provider": "openstreetmap-nominatim"}
+    except RouteProviderError as error:
+        raise HTTPException(503, str(error)) from error
+
+
+@app.get("/api/v1/maps/reverse-geocode")
+def map_reverse_geocode(latitude: float = Query(ge=-90, le=90), longitude: float = Query(ge=-180, le=180)):
+    try:
+        return reverse_geocode(latitude, longitude)
+    except (RouteProviderError, ValueError) as error:
+        raise HTTPException(503, str(error)) from error
+
+
+@app.post("/api/v1/maps/route")
+@app.post("/api/v1/maps/route/alternatives")
+def map_route(body: RoutePreview):
+    labels = [body.pickup, *body.stops, body.destination]
+    try:
+        points = []
+        for label in labels:
+            point = known_route_point(label)
+            if point is None:
+                matches = osm_geocode(label, limit=1, near=(25.3176, 83.0060))
+                if not matches:
+                    raise HTTPException(422, f"Could not find a road location for: {label}")
+                point = [matches[0]["longitude"], matches[0]["latitude"]]
+            points.append((point[0], point[1]))
+        return osm_route(points, alternatives=True, steps=True)
+    except RouteProviderError as error:
+        raise HTTPException(503, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/api/v1/maps/optimize")
+def map_optimize(body: TextRouteOptimize):
+    try:
+        points = []
+        for label in body.locations:
+            point = known_route_point(label)
+            if point is None:
+                matches = osm_geocode(label, limit=1, near=(25.3176, 83.0060))
+                if not matches:
+                    raise HTTPException(422, f"Could not find a road location for: {label}")
+                point = [matches[0]["longitude"], matches[0]["latitude"]]
+            points.append((point[0], point[1]))
+        return osm_optimize(points, preserve_order=body.preserve_order)
+    except RouteProviderError as error:
+        raise HTTPException(503, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.post("/enquiries/booking", status_code=201)

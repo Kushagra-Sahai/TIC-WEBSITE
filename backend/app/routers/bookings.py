@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import secrets
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -6,8 +6,10 @@ from pydantic import BaseModel, EmailStr, Field
 from ..database import db
 from ..dependencies import current_staff, require_csrf
 from ..core.permissions import allows
+from ..core.security import issue_token
 
 router = APIRouter(prefix="/api/v1/bookings", tags=["bookings"])
+website_router = APIRouter(tags=["public booking"])
 STATUSES = {"New", "Pending", "Contacted", "Quotation Sent", "Confirmed", "In Progress", "Completed", "Cancelled"}
 
 
@@ -24,6 +26,25 @@ class BookingCreate(BaseModel):
     passenger_count: int = Field(ge=1, le=60)
     vehicle_preference: str | None = None
     customer_notes: str = Field(default="", max_length=2000)
+    pickup_coordinates: tuple[float, float] | None = None
+    destination_coordinates: tuple[float, float] | None = None
+    intermediate_stops: list[str] = Field(default_factory=list, max_length=10)
+    route: dict | None = None
+    estimated_fare: float | None = Field(default=None, ge=0)
+
+
+class WebsiteBookingCreate(BaseModel):
+    customerName: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=7, max_length=30)
+    email: EmailStr
+    serviceType: str = Field(min_length=2, max_length=100)
+    pickupLocation: str = Field(min_length=2, max_length=200)
+    destination: str = Field(min_length=2, max_length=200)
+    journeyDate: str
+    returnDate: str = ""
+    passengerCount: int = Field(ge=1, le=60)
+    vehiclePreference: str = Field(min_length=1, max_length=120)
+    additionalRequirements: str = Field(default="", max_length=2000)
 
 
 class StatusChange(BaseModel):
@@ -55,7 +76,22 @@ def create_booking(body: BookingCreate):
            "updated_at": now, "history": [{"at": now, "actor": "public", "action": "booking_enquiry_created", "status": "New"}],
            "internal_notes": []}
     result = db.bookings.insert_one(doc)
-    return {"id": str(result.inserted_id), "reference": reference, "status": "New", "created_at": now}
+    tracking_token, _, _ = issue_token(reference, "customer", "trip-track", timedelta(days=30))
+    return {"id": str(result.inserted_id), "reference": reference, "status": "New", "created_at": now, "tracking_token": tracking_token}
+
+
+@website_router.post("/enquiries/booking", status_code=201)
+def website_booking(body: WebsiteBookingCreate):
+    now = datetime.now(timezone.utc)
+    reference = f"TIC-{now:%y%m%d}-{secrets.token_hex(3).upper()}"
+    doc = {"reference": reference, "customer": {"name": body.customerName.strip(), "phone": body.phone.strip(), "email": str(body.email).lower()},
+           "service_category": body.serviceType, "pickup_location": body.pickupLocation, "destination": body.destination,
+           "travel_date": body.journeyDate, "return_date": body.returnDate, "passenger_count": body.passengerCount,
+           "vehicle_preference": body.vehiclePreference, "customer_notes": body.additionalRequirements, "status": "New",
+           "created_at": now, "updated_at": now, "history": [{"at": now, "actor": "public", "action": "booking_enquiry_created", "status": "New"}], "internal_notes": []}
+    result = db.bookings.insert_one(doc)
+    tracking_token, _, _ = issue_token(reference, "customer", "trip-track", timedelta(days=30))
+    return {"id": str(result.inserted_id), "reference": reference, "status": "New", "created_at": now, "tracking_token": tracking_token}
 
 
 @router.get("")
@@ -108,6 +144,8 @@ def change_status(booking_id: str, body: StatusChange, staff: dict = Depends(cur
 def assign_booking(booking_id: str, body: Assignment, staff: dict = Depends(current_staff), _: None = Depends(require_csrf)):
     if not allows(staff["role"], "bookings", "assign"):
         raise HTTPException(403, "Assignment permission required")
+    if body.driver_id or body.vehicle_id:
+        raise HTTPException(409, "Drivers and vehicles are assigned on a scheduled trip so availability and maintenance can be checked.")
     for collection, key in (("employees", "employee_id"), ("vehicles", "vehicle_id"), ("drivers", "driver_id")):
         value = getattr(body, key)
         if value and not db[collection].find_one({key: value, "active": {"$ne": False}}):

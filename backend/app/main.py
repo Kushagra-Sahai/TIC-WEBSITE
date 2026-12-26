@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import client, ensure_indexes
-from .routers import auth, bookings, employees, resources
+from .routers import auth, bookings, dispatch, employees, maps, resources
 
 
 @asynccontextmanager
@@ -20,7 +20,10 @@ app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), al
 app.include_router(auth.router)
 app.include_router(employees.router)
 app.include_router(bookings.router)
+app.include_router(bookings.website_router)
 app.include_router(resources.router)
+app.include_router(maps.router)
+app.include_router(dispatch.router)
 
 
 @app.get("/health", tags=["system"])

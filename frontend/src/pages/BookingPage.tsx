@@ -70,6 +70,7 @@ export function BookingPage() {
   const [mode, setMode] = useState<TripMode>(initialMode);
   const [localPkg, setLocalPkg] = useState<(typeof LOCAL_PACKAGES)[number]>(LOCAL_PACKAGES[1]);
   const [pickupTime, setPickupTime] = useState('08:30 AM');
+  const [routeSummary, setRouteSummary] = useState<{ distance_km: number; duration_minutes: number; provider?: string; stops: string[] } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showErrorBanner, setShowErrorBanner] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -154,6 +155,8 @@ export function BookingPage() {
       additionalRequirements: [
         mode === 'local' ? `Local package: ${localPkg.label}` : '',
         `Pickup time: ${pickupTime}`,
+        routeSummary ? `Estimated road route: ${routeSummary.distance_km} km, about ${routeSummary.duration_minutes} minutes (${routeSummary.provider || 'OpenStreetMap'}; no live traffic).` : '',
+        routeSummary?.stops.length ? `Intermediate stops: ${routeSummary.stops.join(' -> ')}` : '',
         values.additionalRequirements,
       ].filter(Boolean).join('\n'),
     };
@@ -663,6 +666,9 @@ export function BookingPage() {
               passengers={watchedPassengers}
               localPackageLabel={localPkg.label}
               selectedVehicle={selectedVehicle}
+              onPickupChange={(value) => setValue('pickupLocation', value, { shouldDirty: true, shouldValidate: true })}
+              onDestinationChange={(value) => setValue('destination', value, { shouldDirty: true, shouldValidate: true })}
+              onRouteEstimate={setRouteSummary}
             />
           </div>
         </div>
