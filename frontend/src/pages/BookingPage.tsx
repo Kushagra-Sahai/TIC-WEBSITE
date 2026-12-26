@@ -652,7 +652,7 @@ export function BookingPage() {
             )}
           </div>
 
-          {/* RIGHT: Live Google Maps route preview */}
+          {/* RIGHT: OpenStreetMap preview and free route estimate */}
           <div className="lg:col-span-7 lg:sticky lg:top-24">
             <RoutePreviewMap
               mode={mode}
