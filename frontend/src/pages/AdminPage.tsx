@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/fields';
+import { apiUrl } from '../lib/api';
 
 type AdminUser = { username: string; role: string };
 type Enquiry = { reference: string; kind: string; status: string; data: Record<string, unknown>; created_at: string };
 
 async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { ...init, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...init?.headers } });
+  const response = await fetch(apiUrl(path), { ...init, credentials: 'include', headers: { 'Content-Type': 'application/json', ...init?.headers } });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.detail || 'Request failed.');

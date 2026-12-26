@@ -1,3 +1,4 @@
+import { apiUrl } from './api';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import type { BookingPrefill, Destination, TourPackage, Vehicle, VehicleCategory, PackageCategory } from '../types/travel';
@@ -87,7 +88,7 @@ export function buildWhatsAppUrl(phone: string, message: string): string {
 }
 
 export async function submitEnquiry<T extends object>(kind: string, data: T): Promise<string> {
-  const response = await fetch(`/api/enquiries/${kind}`, {
+  const response = await fetch(apiUrl(`/enquiries/${kind}`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),

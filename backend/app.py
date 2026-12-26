@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from pymongo import MongoClient
@@ -34,6 +35,18 @@ db.audit.create_index("created_at")
 login_attempts: dict[str, list[float]] = {}
 
 app = FastAPI(title="TIC self-hosted API", docs_url=None, redoc_url=None)
+frontend_origins = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("FRONTEND_ORIGINS", "").split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=frontend_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
 
 
 class Booking(BaseModel):
@@ -194,7 +207,7 @@ def login(body: Login, request: Request):
     role = record["role"]
     db.audit.insert_one({"action": "login", "actor": body.username, "role": role, "ip": ip, "created_at": now()})
     response = JSONResponse({"username": body.username, "role": role})
-    response.set_cookie("tic_admin", session_token(body.username, role), httponly=True, secure=True, samesite="strict", max_age=28800, path="/admin")
+    response.set_cookie("tic_admin", session_token(body.username, role), httponly=True, secure=True, samesite=os.getenv("COOKIE_SAMESITE", "none").lower(), max_age=28800, path="/admin")
     return response
 
 
@@ -203,7 +216,7 @@ def logout(request: Request):
     admin = get_admin(request)
     db.audit.insert_one({"action": "logout", "actor": admin["username"], "role": admin["role"], "created_at": now()})
     response = JSONResponse({"ok": True})
-    response.delete_cookie("tic_admin", path="/admin", secure=True, httponly=True, samesite="strict")
+    response.delete_cookie("tic_admin", path="/admin", secure=True, httponly=True, samesite=os.getenv("COOKIE_SAMESITE", "none").lower())
     return response
 
 
