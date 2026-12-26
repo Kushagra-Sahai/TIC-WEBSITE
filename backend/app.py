@@ -176,9 +176,19 @@ def heigit_json(url: str, api_key: str, payload: dict[str, Any] | None = None, *
     try:
         with urlopen(request, timeout=10) as response:
             result = json.loads(response.read(2_000_000))
-    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, OSError) as error:
+    except HTTPError as error:
+        provider = "photon" if photon else "directions"
+        log.warning("route_provider_request_failed provider=%s status=%d", provider, error.code)
+        if error.code in {401, 403}:
+            detail = "The free route-service key was rejected. Check ORS_API_KEY in Vercel and redeploy the backend."
+        elif error.code == 429:
+            detail = "The free route-service limit was reached. Please try again later."
+        else:
+            detail = "The route service is temporarily unavailable. Please try again shortly."
+        raise HTTPException(503, detail) from error
+    except (URLError, TimeoutError, json.JSONDecodeError, OSError) as error:
         log.warning("route_provider_request_failed provider=%s error=%s", "photon" if photon else "directions", type(error).__name__)
-        raise HTTPException(503, "Road distance is temporarily unavailable. Please use Open directions.") from error
+        raise HTTPException(503, "The route service is temporarily unavailable. Please try again shortly.") from error
     if not isinstance(result, dict):
         raise HTTPException(503, "Road distance is temporarily unavailable. Please use Open directions.")
     return result
