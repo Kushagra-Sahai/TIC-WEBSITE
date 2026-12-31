@@ -144,12 +144,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         if (!carsResponse.ok || !driversResponse.ok) return;
         const [carData, driverData] = await Promise.all([carsResponse.json(), driversResponse.json()]);
         if (!active) return;
-        setVehicles((carData.cars || []).map((car: { car_number: string; model?: string; isActive?: boolean; providerName?: string }) => ({
-          id: `duty-slip-car-${car.car_number}`, registrationNumber: car.car_number,
-          model: car.model || 'Model not recorded', category: car.providerName || 'Duty Slip Fleet',
-          passengers: 4, luggage: 'Not recorded', ac: false, amenities: [], rateLocal: 'Not recorded', ratePerKm: 0,
-          availability: car.isActive === false ? 'Inactive' as const : 'Available' as const, maintenanceStatus: 'Managed in Duty Slip fleet',
-          lastServiceDate: '', odometerKm: 0, photoLabel: 'Fleet vehicle',
+        setVehicles((carData.cars || []).map((car: { car_number: string; model?: string; isActive?: boolean; providerId?: string; providerName?: string; category?: string; passengers?: number; luggage?: string; ac?: boolean; amenities?: string[]; rateLocal?: string; ratePerKm?: number; availability?: PortalVehicle['availability']; maintenanceStatus?: string; lastServiceDate?: string; odometerKm?: number; photoLabel?: string }) => ({
+          id: `duty-slip-car-${car.car_number}`, providerId: car.providerId, registrationNumber: car.car_number,
+          model: car.model || 'Model not recorded', category: car.category || car.providerName || 'Duty Slip Fleet',
+          passengers: car.passengers || 4, luggage: car.luggage || 'Not recorded', ac: car.ac || false, amenities: car.amenities || [],
+          rateLocal: car.rateLocal || 'Not recorded', ratePerKm: car.ratePerKm || 0,
+          availability: car.availability || (car.isActive === false ? 'Inactive' as const : 'Available' as const),
+          maintenanceStatus: car.maintenanceStatus || 'Managed in Duty Slip fleet',
+          lastServiceDate: car.lastServiceDate || '', odometerKm: car.odometerKm || 0, photoLabel: car.photoLabel || 'Fleet vehicle',
         })));
         setDrivers((driverData.drivers || []).map((driver: { id: string; name: string; contactNumber?: string; isActive?: boolean }) => ({
           id: `duty-slip-driver-${driver.id}`, employeeId: 'Duty Slip Driver', name: driver.name,

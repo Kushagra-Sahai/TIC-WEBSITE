@@ -22,6 +22,7 @@ export function VehiclesPage() {
   const [passengers, setPassengers] = useState(6);
   const [ratePerKm, setRatePerKm] = useState(18);
   const [rateLocal, setRateLocal] = useState('₹4,000 / 8 hr');
+  const selectedVehicle = vehicles.find((vehicle) => vehicle.id === id);
 
   const canCreate = user ? canPerform(permissions, user.role, 'create') : false;
 
@@ -47,29 +48,39 @@ export function VehiclesPage() {
         setProviders(providerPayload.providers || []);
         setProviderId(providerPayload.defaultProviderId || providerPayload.providers?.[0]?.id || '');
         const sharedVehicles: PortalVehicle[] = (payload.cars || []).map((car: {
-          car_number: string; model?: string; isActive?: boolean; providerName?: string;
+          car_number: string; model?: string; isActive?: boolean; providerId?: string; providerName?: string; category?: string; passengers?: number; luggage?: string; ac?: boolean; amenities?: string[]; rateLocal?: string; ratePerKm?: number; availability?: PortalVehicle['availability']; maintenanceStatus?: string; lastServiceDate?: string; odometerKm?: number; photoLabel?: string;
         }) => ({
           id: `duty-slip-car-${car.car_number}`,
+          providerId: car.providerId,
           registrationNumber: car.car_number,
           model: car.model || 'Model not recorded',
-          category: car.providerName || 'Duty Slip Fleet',
-          passengers: 4,
-          luggage: 'Not recorded',
-          ac: false,
-          amenities: [],
-          rateLocal: 'Not recorded',
-          ratePerKm: 0,
-          availability: car.isActive === false ? 'Inactive' : 'Available',
-          maintenanceStatus: 'Managed in Duty Slip fleet',
-          lastServiceDate: '',
-          odometerKm: 0,
-          photoLabel: 'Fleet vehicle',
+          category: car.category || car.providerName || 'Duty Slip Fleet',
+          passengers: car.passengers || 4,
+          luggage: car.luggage || 'Not recorded',
+          ac: car.ac || false,
+          amenities: car.amenities || [],
+          rateLocal: car.rateLocal || 'Not recorded',
+          ratePerKm: car.ratePerKm || 0,
+          availability: car.availability || (car.isActive === false ? 'Inactive' : 'Available'),
+          maintenanceStatus: car.maintenanceStatus || 'Managed in Duty Slip fleet',
+          lastServiceDate: car.lastServiceDate || '',
+          odometerKm: car.odometerKm || 0,
+          photoLabel: car.photoLabel || 'Fleet vehicle',
         }));
         setVehicles(sharedVehicles);
       })
       .catch(() => undefined);
     return () => { active = false; clearInterval(providerTimer); };
   }, [setVehicles]);
+
+  useEffect(() => {
+    if (!selectedVehicle) return;
+    setModel(selectedVehicle.model);
+    setCategory(selectedVehicle.category);
+    setPassengers(selectedVehicle.passengers);
+    setRatePerKm(selectedVehicle.ratePerKm);
+    setRateLocal(selectedVehicle.rateLocal);
+  }, [selectedVehicle?.id]);
 
   if (id) {
     const vehicle = vehicles.find((v) => v.id === id);
@@ -101,6 +112,31 @@ export function VehiclesPage() {
         notify('Vehicle status updated', `${vehicle.registrationNumber} set to ${availability}.`);
       } catch {
         notify('Vehicle update failed', 'Check the connection and try again.', 'error');
+      }
+    };
+
+    const saveVehicleDetails = async (event: React.FormEvent) => {
+      event.preventDefault();
+      try {
+        const response = await fetch(`/duty-slip/api/cars/${encodeURIComponent(vehicle.registrationNumber)}`, {
+          method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            car_number: vehicle.registrationNumber, providerId: vehicle.providerId, model: model.trim(),
+            category, passengers: Number(passengers) || 4, ratePerKm: Number(ratePerKm) || 0, rateLocal,
+            luggage: vehicle.luggage, ac: vehicle.ac, amenities: vehicle.amenities, isActive: vehicle.availability !== 'Inactive',
+            availability: vehicle.availability, maintenanceStatus: vehicle.maintenanceStatus,
+            lastServiceDate: vehicle.lastServiceDate, odometerKm: vehicle.odometerKm, photoLabel: vehicle.photoLabel,
+          }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Could not save vehicle details.');
+        setVehicles((prev) => prev.map((item) => item.id === vehicle.id ? {
+          ...item, model: model.trim(), category, passengers: Number(passengers) || 4, ratePerKm: Number(ratePerKm) || 0, rateLocal,
+        } : item));
+        logActivity('Updated Vehicle Details', 'Fleet', vehicle.registrationNumber);
+        notify('Vehicle details saved', `${vehicle.registrationNumber} rates and details are now shared.`);
+      } catch (error) {
+        notify('Vehicle details were not saved', error instanceof Error ? error.message : 'Try again.', 'error');
       }
     };
 
@@ -136,6 +172,18 @@ export function VehiclesPage() {
             </select>
           </div>
         </div>
+
+        <form onSubmit={saveVehicleDetails} className="bg-white border border-slate-200 rounded-sm p-5 space-y-4">
+          <h2 className="font-semibold text-[#0B1D35]">Permanent vehicle details and rates</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <label className="space-y-1">Model<input required value={model} onChange={(event) => setModel(event.target.value)} className="w-full h-9 border border-slate-300 rounded-sm px-2" /></label>
+            <label className="space-y-1">Category<input value={category} onChange={(event) => setCategory(event.target.value)} className="w-full h-9 border border-slate-300 rounded-sm px-2" /></label>
+            <label className="space-y-1">Seats<input type="number" min={1} value={passengers} onChange={(event) => setPassengers(Number(event.target.value))} className="w-full h-9 border border-slate-300 rounded-sm px-2" /></label>
+            <label className="space-y-1">Rate per km (₹)<input type="number" min={0} step="0.5" value={ratePerKm} onChange={(event) => setRatePerKm(Number(event.target.value))} className="w-full h-9 border border-slate-300 rounded-sm px-2" /></label>
+            <label className="space-y-1 sm:col-span-2">Local tariff<input value={rateLocal} onChange={(event) => setRateLocal(event.target.value)} placeholder="e.g. ₹4,000 / 8 hr" className="w-full h-9 border border-slate-300 rounded-sm px-2" /></label>
+          </div>
+          <button type="submit" className="px-4 py-2 rounded-sm bg-[#102C52] text-white text-xs font-semibold">Save vehicle details</button>
+        </form>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="bg-white border border-slate-200 rounded-sm p-5 space-y-3 text-xs">
@@ -200,7 +248,8 @@ export function VehiclesPage() {
     try {
       const response = await fetch('/duty-slip/api/cars', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ car_number: reg.trim().toUpperCase(), model: model.trim(), providerId, isActive: true }),
+        body: JSON.stringify({ car_number: reg.trim().toUpperCase(), model: model.trim(), providerId, isActive: true,
+          category, passengers: Number(passengers) || 4, ratePerKm: Number(ratePerKm) || 0, rateLocal }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not save vehicle.');

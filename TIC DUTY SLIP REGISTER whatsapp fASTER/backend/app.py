@@ -1661,9 +1661,17 @@ def car_number_from_record(record: dict[str, Any] | None) -> str:
     return normalize_car_number(record.get("carNumber") or record.get("car_number"))
 
 
-def normalize_car_record(record: dict[str, Any] | None) -> dict[str, str]:
+def normalize_car_record(record: dict[str, Any] | None) -> dict[str, Any]:
     item = record or {}
     car_number = normalize_car_number(item.get("car_number") or item.get("carNumber"))
+    try:
+        passengers = max(0, int(item.get("passengers", item.get("capacity", 0)) or 0))
+    except (TypeError, ValueError):
+        passengers = 0
+    try:
+        rate_per_km = max(0, float(item.get("ratePerKm", item.get("rate_per_km", 0)) or 0))
+    except (TypeError, ValueError):
+        rate_per_km = 0
     return {
         "car_number": car_number,
         "driver_name": clean_text(item.get("driver_name") or item.get("driverName")),
@@ -1674,6 +1682,18 @@ def normalize_car_record(record: dict[str, Any] | None) -> dict[str, str]:
         "model": clean_text(item.get("model") or item.get("carModel")),
         "providerId": clean_text(item.get("providerId")),
         "isActive": item.get("isActive", True) is not False,
+        "category": clean_text(item.get("category")),
+        "passengers": passengers,
+        "ratePerKm": rate_per_km,
+        "rateLocal": clean_text(item.get("rateLocal")),
+        "ac": item.get("ac", False) is True,
+        "amenities": [clean_text(value) for value in item.get("amenities", []) if clean_text(value)] if isinstance(item.get("amenities", []), list) else [],
+        "luggage": clean_text(item.get("luggage")),
+        "availability": clean_text(item.get("availability")) or ("Available" if item.get("isActive", True) is not False else "Inactive"),
+        "maintenanceStatus": clean_text(item.get("maintenanceStatus")),
+        "lastServiceDate": clean_text(item.get("lastServiceDate")),
+        "odometerKm": max(0, int(item.get("odometerKm", 0) or 0)) if str(item.get("odometerKm", 0) or 0).isdigit() else 0,
+        "photoLabel": clean_text(item.get("photoLabel")),
     }
 
 
@@ -4672,6 +4692,9 @@ def create_app() -> Flask:
                 updated_car["driver_name"] = existing.get("driver_name", "")
             if not any(key in payload for key in ("phone", "driverPhoneNumber", "driverNumber")):
                 updated_car["phone"] = existing.get("phone", "")
+            for field in ("category", "passengers", "ratePerKm", "rateLocal", "ac", "amenities", "luggage", "availability", "maintenanceStatus", "lastServiceDate", "odometerKm", "photoLabel"):
+                if field not in payload:
+                    updated_car[field] = existing.get(field, updated_car.get(field))
 
             if (
                 updated_car["car_number"] != original_car_number

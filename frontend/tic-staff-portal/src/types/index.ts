@@ -120,6 +120,7 @@ export interface PortalCustomer {
 
 export interface PortalVehicle {
   id: string;
+  providerId?: string;
   registrationNumber: string;
   model: string;
   category: string;
