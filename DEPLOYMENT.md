@@ -3,8 +3,8 @@
 ## Render static site with the Vercel API
 
 The React site is served by the Render Static Site. The Vercel project uses the
-repository root and dispatches requests to `api/index.py`; that app keeps the
-FastAPI routes and mounts the Flask Duty Slip Register at `/duty-slip/`.
+repository root and explicitly loads `backend.app.main:app`; that FastAPI app
+mounts the Flask Duty Slip Register at `/duty-slip/`.
 
 In Render **Settings → Redirects/Rewrites**, keep these rules in this order:
 
@@ -20,7 +20,7 @@ and `/assets/*` rules: Duty Slip links and assets are prefixed with
 calls use `VITE_API_URL` directly.
 
 The Vercel project must deploy from the repository root so it sees the root
-`vercel.json`, `api/index.py`, and both backend folders. Set the Render build
+`vercel.json`, `pyproject.toml`, and both backend folders. Set the Render build
 variable `VITE_API_URL` to `https://tic-website-sage.vercel.app`.
 In Vercel, set `CORS_ORIGINS` to the Render site origin
 (`https://tic-website-86gk.onrender.com`; include any custom site origin as a
