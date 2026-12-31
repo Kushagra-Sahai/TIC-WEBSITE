@@ -24,7 +24,12 @@ log = logging.getLogger("tic-api")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     mongo_url_configured = bool(os.getenv("MONGO_URL") or os.getenv("MONGODB_URI"))
-    if mongo_url_configured:
+    if os.getenv("VERCEL") == "1":
+        # A serverless cold start must not wait on MongoDB before it can serve
+        # the independent WSGI Duty Slip mount. Mongo-backed handlers connect
+        # when called; provision their indexes outside the request lifecycle.
+        log.info("Skipping MongoDB index setup during Vercel function startup.")
+    elif mongo_url_configured:
         ensure_indexes()
     else:
         log.warning("MongoDB URL is not configured; Mongo-backed API routes will be unavailable.")

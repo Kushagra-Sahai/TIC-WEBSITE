@@ -31,7 +31,9 @@ use its MySQL backend (`TIC_STORAGE_BACKEND=mysql` plus `DATABASE_URL` or the
 `MYSQL_*` connection variables) before using it for live records. A JSON store
 under `/tmp` is only temporary and is not durable across Vercel instances.
 The main FastAPI business routes also require a reachable external `MONGO_URL`
-in Vercel; the Docker-only hostname `mongo` is not reachable from Vercel.
+in Vercel; the Docker-only hostname `mongo` is not reachable from Vercel. Vercel
+does not run Mongo index setup during function startup, so provision indexes
+separately before relying on those Mongo-backed routes.
 
 This stack serves the existing React site through Nginx and stores enquiries in MongoDB and uploaded files in a Docker volume on the host. It does not use cloud database or file storage. MongoDB is only on an internal Docker network and has no published host port.
 
