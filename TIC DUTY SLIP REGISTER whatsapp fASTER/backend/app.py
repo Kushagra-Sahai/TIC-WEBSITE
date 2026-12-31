@@ -283,6 +283,7 @@ COMBINED_EXPORT_COLUMNS = [
     ("slipNo", "Duty Slip Number"),
     ("status", "Status"),
     ("carNumber", "Car Number"),
+    ("providerName", "Car Provider"),
     ("driverName", "Driver Name"),
     ("driverPhoneNumber", "Driver Phone Number"),
     ("guestName", "Guest Name"),
@@ -2933,6 +2934,7 @@ def monthly_workbook_sheets(
     *,
     slips: list[dict[str, Any]],
     submissions: list[dict[str, Any]],
+    providers: list[dict[str, Any]] | None = None,
     base_url: str | None = None,
 ) -> list[tuple[str, list[str], list[list[Any]]]]:
     submission_map = {item["slipNo"]: item for item in submissions if clean_text(item.get("slipNo"))}
@@ -2940,7 +2942,7 @@ def monthly_workbook_sheets(
         build_combined_record(slip, slip.get("driverSubmission") or submission_map.get(slip["slipNo"]))
         for slip in slips
     ]
-    return [
+    sheets = [
         (
             "Slips",
             [label for _key, label in SLIP_EXPORT_COLUMNS],
@@ -2967,6 +2969,24 @@ def monthly_workbook_sheets(
             ),
         ),
     ]
+    used_names: set[str] = set()
+    for provider in providers or []:
+        provider_id = clean_text(provider.get("id"))
+        provider_name = clean_text(provider.get("name")) or "Provider"
+        if not provider_id:
+            continue
+        sheet_name = re.sub(r"[\\/*?:\[\]]", " ", f"Provider - {provider_name}").strip(" '")[:31] or "Provider"
+        if sheet_name.casefold() in used_names:
+            sheet_name = f"{sheet_name[:24]} {provider_id[:6]}"[:31]
+        used_names.add(sheet_name.casefold())
+        provider_rows = [row for row in combined_rows if clean_text(row.get("providerId")) == provider_id]
+        sheets.append((
+            sheet_name,
+            [label for _key, label in COMBINED_EXPORT_COLUMNS],
+            build_sheet_rows(provider_rows, COMBINED_EXPORT_COLUMNS, base_url=base_url,
+                             hyperlink_keys={"openingImage", "closingImage"}),
+        ))
+    return sheets
 
 
 def write_monthly_excel_workbooks(
@@ -2977,6 +2997,7 @@ def write_monthly_excel_workbooks(
     submissions: list[dict[str, Any]],
     base_url: str | None = None,
 ) -> None:
+    providers = [normalize_provider_record(item) for item in read_json(PROVIDERS_FILE)]
     submission_by_slip = {item["slipNo"]: item for item in submissions if item.get("slipNo")}
 
     def month_of(slip: dict[str, Any]) -> tuple[int, int]:
@@ -3001,6 +3022,7 @@ def write_monthly_excel_workbooks(
             monthly_workbook_sheets(
                 slips=monthly_slips,
                 submissions=monthly_submissions,
+                providers=providers,
                 base_url=base_url,
             ),
         )
@@ -3060,6 +3082,7 @@ def ensure_monthly_excel_workbook(year: int, month: int, base_url: str | None = 
         monthly_workbook_sheets(
             slips=slips,
             submissions=submissions,
+            providers=[normalize_provider_record(item) for item in read_json(PROVIDERS_FILE)],
             base_url=base_url,
         ),
     )
@@ -3078,37 +3101,8 @@ def sync_excel_workbook(base_url: str | None = None) -> None:
     cars = read_cars()
     employees = read_json(EMPLOYEES_FILE)
     submission_map = {item["slipNo"]: item for item in submissions}
-    combined_rows = [
-        build_combined_record(slip, slip.get("driverSubmission") or submission_map.get(slip["slipNo"]))
-        for slip in slips
-    ]
-    sheets = [
-        (
-            "Slips",
-            [label for _key, label in SLIP_EXPORT_COLUMNS],
-            build_sheet_rows(slips, SLIP_EXPORT_COLUMNS),
-        ),
-        (
-            "Submissions",
-            [label for _key, label in SUBMISSION_EXPORT_COLUMNS],
-            build_sheet_rows(
-                submissions,
-                SUBMISSION_EXPORT_COLUMNS,
-                base_url=base_url,
-                hyperlink_keys={"openingImage", "closingImage"},
-            ),
-        ),
-        (
-            "Combined Records",
-            [label for _key, label in COMBINED_EXPORT_COLUMNS],
-            build_sheet_rows(
-                combined_rows,
-                COMBINED_EXPORT_COLUMNS,
-                base_url=base_url,
-                hyperlink_keys={"openingImage", "closingImage"},
-            ),
-        ),
-    ]
+    providers = [normalize_provider_record(item) for item in read_json(PROVIDERS_FILE)]
+    sheets = monthly_workbook_sheets(slips=slips, submissions=submissions, providers=providers, base_url=base_url)
     write_excel_workbook(EXCEL_EXPORT_FILE, sheets)
     write_excel_workbook(
         FLEET_EXCEL_FILE,
@@ -3514,6 +3508,8 @@ def build_combined_record(
     return {
         "slipNo": slip["slipNo"],
         "carNumber": car_number,
+        "providerId": clean_text(slip.get("providerId")),
+        "providerName": clean_text(slip.get("providerName")),
         "driverName": driver_name,
         "driverPhoneNumber": driver_phone,
         "guestName": slip["guestName"],
@@ -4505,6 +4501,7 @@ def create_app() -> Flask:
                 workbook_ready = False
                 app.logger.exception("Initial provider workbook creation failed for %s", provider["id"])
         record_audit("provider_created", "car_provider", provider["id"])
+        schedule_excel_sync()
         return jsonify({"ok": True, "provider": provider, "workbookStatus": "ready" if workbook_ready else "pending"}), 201
 
     @app.put("/api/providers/<provider_id>")
@@ -4526,6 +4523,7 @@ def create_app() -> Flask:
                        "isActive": bool(payload.get("isActive", current["isActive"])), "updatedAt": timestamp_now()}
             write_json(PROVIDERS_FILE, [updated if item["id"] == provider_id else item for item in providers], sync_excel=False)
         record_audit("provider_updated", "car_provider", provider_id)
+        schedule_excel_sync()
         return jsonify({"ok": True, "provider": updated})
 
     @app.get("/api/providers/<provider_id>/workbook")

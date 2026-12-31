@@ -144,9 +144,20 @@ class TravelInfoCenterAppTests(unittest.TestCase):
         slip = slip_response.get_json()["slip"]
         self.assertEqual(slip["providerName"], "Amit Sahai")
         self.assertEqual(slip["driverName"], "Feature Test Driver")
+        from openpyxl import load_workbook
+
+        provider_sheets = self.app_module.monthly_workbook_sheets(
+            slips=[slip], submissions=[], providers=[provider],
+        )
+        provider_sheet = next(sheet for sheet in provider_sheets if sheet[0] == "Provider - Amit Sahai")
+        self.assertEqual(provider_sheet[2][0][0], slip["slipNo"])
+        monthly_path = self.app_module.monthly_excel_path(2027, 1)
+        monthly_workbook = load_workbook(monthly_path, read_only=True)
+        self.assertIn("Provider - Amit Sahai", monthly_workbook.sheetnames)
+        self.assertEqual(monthly_workbook["Provider - Amit Sahai"].cell(row=2, column=1).value, slip["slipNo"])
+        monthly_workbook.close()
 
         workbook_path = self.data_dir / "provider_records" / f"provider-{provider['id']}.xlsx"
-        from openpyxl import load_workbook
         workbook = load_workbook(workbook_path, read_only=True)
         self.assertEqual(workbook.active.max_row, 2)
         self.assertEqual(workbook.active.cell(row=2, column=1).value, slip["slipNo"])
