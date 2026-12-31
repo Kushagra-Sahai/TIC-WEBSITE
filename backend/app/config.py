@@ -20,7 +20,10 @@ class Settings:
     cookie_secure: bool = os.getenv("COOKIE_SECURE", "true").lower() == "true"
     cookie_samesite: str = os.getenv("COOKIE_SAMESITE", "strict")
     storage_dir: str = os.getenv("STORAGE_DIR", "/srv/tic/storage")
-    cors_origins: tuple[str, ...] = tuple(x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip())
+    cors_origins: tuple[str, ...] = tuple(dict.fromkeys(
+        [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
+        + ["https://tic-website-86gk.onrender.com"]
+    ))
 
 
 settings = Settings()
