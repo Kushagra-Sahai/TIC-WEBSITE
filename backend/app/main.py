@@ -1,6 +1,11 @@
 from contextlib import asynccontextmanager
+import importlib.util
+import sys
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.wsgi import WSGIMiddleware
 from .config import settings
 from .database import client, ensure_indexes
 from .routers import auth, bookings, dispatch, employees, maps, resources
@@ -17,6 +22,39 @@ app = FastAPI(title="TIC Company Operations API", version="1.0.0", lifespan=life
 app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_credentials=True,
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
                    allow_headers=["Content-Type", "X-CSRF-Token"])
+
+
+def mount_duty_slip_app() -> None:
+    """Serve the Flask Duty Slip app below /duty-slip in this FastAPI app."""
+    repo_root = Path(__file__).resolve().parents[2]
+    duty_backend = repo_root / "TIC DUTY SLIP REGISTER whatsapp fASTER" / "backend"
+    duty_app_file = duty_backend / "app.py"
+    if not duty_app_file.is_file():
+        raise RuntimeError(f"Duty Slip application is missing: {duty_app_file}")
+
+    # The Flask app imports its sibling database module as `database`.
+    # Loading its directory first keeps the original source in the same repo.
+    duty_backend_text = str(duty_backend)
+    if duty_backend_text not in sys.path:
+        sys.path.insert(0, duty_backend_text)
+
+    spec = importlib.util.spec_from_file_location("tic_duty_slip_wsgi_app", duty_app_file)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load the Duty Slip Flask application.")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    app.mount("/duty-slip", WSGIMiddleware(module.app), name="duty-slip")
+
+
+mount_duty_slip_app()
+
+
+@app.get("/", tags=["system"])
+def service_index():
+    return {"service": "TIC API", "duty_slip": "/duty-slip/"}
+
+
 app.include_router(auth.router)
 app.include_router(employees.router)
 app.include_router(bookings.router)

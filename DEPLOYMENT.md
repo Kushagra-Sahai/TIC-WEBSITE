@@ -1,5 +1,36 @@
 # TIC self-hosted deployment
 
+## Render static site with the Vercel API
+
+The React site is served by the Render Static Site. The Vercel project uses the
+repository root and dispatches requests to `api/index.py`; that app keeps the
+FastAPI routes and mounts the Flask Duty Slip Register at `/duty-slip/`.
+
+In Render **Settings → Redirects/Rewrites**, keep these rules in this order:
+
+| Source | Destination | Action |
+| --- | --- | --- |
+| `/duty-slip` | `https://tic-website-sage.vercel.app/duty-slip/` | Rewrite |
+| `/duty-slip/*` | `https://tic-website-sage.vercel.app/duty-slip/*` | Rewrite |
+| `/*` | `/index.html` | Rewrite |
+
+The catch-all must be last. Remove the old `/d/*`, `/api/*`, `/js/*`, `/css/*`,
+and `/assets/*` rules: Duty Slip links and assets are prefixed with
+`/duty-slip/`, and the single matching rule above forwards them. Website API
+calls use `VITE_API_URL` directly.
+
+The Vercel project must deploy from the repository root so it sees the root
+`vercel.json`, `api/index.py`, and both backend folders. Set the Render build
+variable `VITE_API_URL` to `https://tic-website-sage.vercel.app`.
+In Vercel, set `CORS_ORIGINS` to the Render site origin
+(`https://tic-website-86gk.onrender.com`; include any custom site origin as a
+comma-separated value too).
+
+Vercel functions have temporary local storage. Configure the Duty Slip app to
+use its MySQL backend (`TIC_STORAGE_BACKEND=mysql` plus `DATABASE_URL` or the
+`MYSQL_*` connection variables) before using it for live records. A JSON store
+under `/tmp` is only temporary and is not durable across Vercel instances.
+
 This stack serves the existing React site through Nginx and stores enquiries in MongoDB and uploaded files in a Docker volume on the host. It does not use cloud database or file storage. MongoDB is only on an internal Docker network and has no published host port.
 
 ## Prerequisites and secrets
