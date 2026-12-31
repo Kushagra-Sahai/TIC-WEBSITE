@@ -6,10 +6,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, Loader2, Lock, ShieldCheck } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { PortalBrandLogo } from '../components/PortalBrandLogo';
-import { PortalModal } from '../components/PortalModal';
 
 const loginSchema = z.object({
-  name: z.string().trim().min(2, 'Enter your name'),
+  name: z.string().trim().min(2, 'Enter your username'),
   password: z.string().min(4, 'Enter your password'),
 });
 
@@ -19,10 +18,7 @@ export function StaffLoginPage() {
   const { login, notify } = usePortal();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
-  const [authError, setAuthError] = useState<'invalid' | 'disabled' | null>(null);
-  const [forgotOpen, setForgotOpen] = useState(false);
-  const [resetName, setResetName] = useState('');
-  const [resetSent, setResetSent] = useState(false);
+  const [authError, setAuthError] = useState<'invalid' | 'locked' | 'unavailable' | null>(null);
 
   const {
     register,
@@ -42,13 +38,6 @@ export function StaffLoginPage() {
     }
     notify('Welcome back', `Signed in as ${res.user?.name} (${res.user?.roleLabel}).`);
     navigate(res.redirectTo ?? '/staff/admin/dashboard', { replace: true });
-  };
-
-  const handleForgotSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetName.trim()) return;
-    setResetSent(true);
-    notify('Reset request logged', 'Super Admin will verify and reissue credentials (demo).', 'default');
   };
 
   return (
@@ -87,10 +76,10 @@ export function StaffLoginPage() {
         <div className="hidden lg:block mt-10 pt-6 border-t border-white/10 space-y-3 text-xs text-white/60">
           <div className="flex items-center gap-2.5 text-white/80">
             <ShieldCheck className="h-4 w-4 text-[#C8A65D] shrink-0" />
-            <span>Role-based access governed exclusively by Super Admin.</span>
+            <span>One secure sign-in for the staff portal and Duty Slip Register.</span>
           </div>
           <p>
-            No public employee registration is permitted. New staff accounts and password resets are issued internally by administration.
+            Admin and employee access are managed in the Duty Slip Users panel. Ask an administrator to create an account or reset your password.
           </p>
         </div>
       </aside>
@@ -103,7 +92,7 @@ export function StaffLoginPage() {
               <div>
                 <h2 className="text-xl font-bold text-[#0B1D35]">Staff Sign In</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Enter your name and password
+                  Use the same username and password for the Duty Slip Register
                 </p>
               </div>
               <Lock className="h-5 w-5 text-[#102C52]" />
@@ -114,16 +103,22 @@ export function StaffLoginPage() {
                 role="alert"
                 className="mt-5 rounded-sm border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
               >
-                Invalid name or password. Please verify your credentials and try again.
+                Invalid username or password. Please verify your Duty Slip account credentials and try again.
               </div>
             )}
 
-            {authError === 'disabled' && (
+            {authError === 'locked' && (
               <div
                 role="alert"
                 className="mt-5 rounded-sm border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900"
               >
-                This staff account has been deactivated. Contact the Super Admin office in Varanasi to restore access.
+                Too many sign-in attempts. Wait a little and try again, or contact your TIC administrator.
+              </div>
+            )}
+
+            {authError === 'unavailable' && (
+              <div role="alert" className="mt-5 rounded-sm border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+                The secure sign-in service could not be reached. Check your connection and try again.
               </div>
             )}
 
@@ -133,13 +128,13 @@ export function StaffLoginPage() {
                   htmlFor="staff-name"
                   className="block text-xs font-semibold text-[#1E293B] mb-1.5"
                 >
-                  Name
+                  Username
                 </label>
                 <input
                   id="staff-name"
                   type="text"
                   autoComplete="username"
-                  placeholder="Enter your name"
+                  placeholder="Enter your TIC username"
                   {...register('name')}
                   className="w-full h-10 rounded-sm border border-slate-300 bg-white px-3 text-sm text-[#1E293B] placeholder:text-slate-400 focus:border-[#102C52] focus:outline-none focus:ring-1 focus:ring-[#102C52]"
                 />
@@ -153,17 +148,7 @@ export function StaffLoginPage() {
                   <label htmlFor="password" className="text-xs font-semibold text-[#1E293B]">
                     Password
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetSent(false);
-                      setResetName('');
-                      setForgotOpen(true);
-                    }}
-                    className="text-xs font-medium text-[#102C52] hover:text-[#C8A65D] transition-colors"
-                  >
-                    Forgot password?
-                  </button>
+                  <span className="text-[11px] text-slate-500">Need a reset? Contact your administrator.</span>
                 </div>
                 <div className="relative">
                   <input
@@ -202,58 +187,6 @@ export function StaffLoginPage() {
         </div>
       </main>
 
-      <PortalModal
-        open={forgotOpen}
-        onClose={() => setForgotOpen(false)}
-        title="Password Reset Request"
-        description="Self-service email resets are disabled for internal security."
-      >
-        {resetSent ? (
-          <div className="space-y-4">
-            <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-sm p-3">
-              Reset request recorded for <strong className="font-semibold">{resetName}</strong>. Please contact Super Admin directly to receive a temporary password.
-            </p>
-            <button
-              type="button"
-              onClick={() => setForgotOpen(false)}
-              className="px-4 py-2 text-sm font-semibold rounded-sm bg-[#102C52] text-white"
-            >
-              Close
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={handleForgotSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#1E293B] mb-1.5">
-                Name
-              </label>
-              <input
-                type="text"
-                required
-                value={resetName}
-                onChange={(e) => setResetName(e.target.value)}
-                placeholder="Enter your name"
-                className="w-full h-10 rounded-sm border border-slate-300 px-3 text-sm focus:border-[#102C52] focus:outline-none"
-              />
-            </div>
-            <div className="flex justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setForgotOpen(false)}
-                className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-sm text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 text-sm font-semibold rounded-sm bg-[#102C52] text-white hover:bg-[#0B1D35]"
-              >
-                Submit Request
-              </button>
-            </div>
-          </form>
-        )}
-      </PortalModal>
     </div>
   );
 }

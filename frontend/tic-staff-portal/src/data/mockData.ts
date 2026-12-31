@@ -43,7 +43,6 @@ export const INITIAL_STAFF_USERS: StaffUser[] = [{
   joinedDate: '',
   lastLogin: '',
   shift: 'Full Access',
-  passwordDemo: '',
 }];
 
 export const INITIAL_CUSTOMERS: PortalCustomer[] = [];

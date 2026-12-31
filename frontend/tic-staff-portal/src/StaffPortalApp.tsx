@@ -19,7 +19,6 @@ import { InvoicesPage } from './pages/InvoicesPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { DestinationsManagePage, PackagesManagePage } from './pages/CatalogManagePages';
 import { CorporatePage } from './pages/CorporatePage';
-import { EmployeesPage } from './pages/EmployeesPage';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { CalendarTripsPage } from './pages/CalendarTripsPage';
 import { ReportsPage } from './pages/ReportsPage';
@@ -27,6 +26,7 @@ import { ContentCmsPage } from './pages/ContentCmsPage';
 import { ActivityLogPage, NotificationsPage } from './pages/NotificationsActivityPage';
 import { SystemMonitoringPage } from './pages/SystemMonitoringPage';
 import { ProfilePage, SettingsPage } from './pages/ProfileSettingsPage';
+import { DutySlipEmbedPage } from './pages/DutySlipEmbedPage';
 
 const ALL_ROLES: PortalRole[] = [
   'super-admin',
@@ -51,7 +51,10 @@ function RequireAuth({
   allowedRoles: PortalRole[];
   children: React.ReactNode;
 }) {
-  const { user } = usePortal();
+  const { user, authReady } = usePortal();
+  if (!authReady) {
+    return <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center text-sm text-slate-600">Checking your TIC staff session…</div>;
+  }
   if (!user) {
     return <Navigate to="/staff/login" replace />;
   }
@@ -80,7 +83,10 @@ function RequireAuth({
 }
 
 function LoginGate() {
-  const { user } = usePortal();
+  const { user, authReady } = usePortal();
+  if (!authReady) {
+    return <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center text-sm text-slate-600">Checking your TIC staff session…</div>;
+  }
   if (user) {
     return <Navigate to={getDashboardRouteForRole(user.role)} replace />;
   }
@@ -88,7 +94,10 @@ function LoginGate() {
 }
 
 function PortalIndexRedirect() {
-  const { user } = usePortal();
+  const { user, authReady } = usePortal();
+  if (!authReady) {
+    return <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center text-sm text-slate-600">Checking your TIC staff session…</div>;
+  }
   if (!user) return <Navigate to="/staff/login" replace />;
   return <Navigate to={getDashboardRouteForRole(user.role)} replace />;
 }
@@ -127,12 +136,12 @@ export function StaffPortalApp() {
           }
         />
 
-        {/* Employee Management (Dedicated separate route for Admin & Super Admin) */}
+        {/* Legacy account-management URLs open the shared Duty Slip user directory. */}
         <Route
           path="admin/employees"
           element={
             <RequireAuth allowedRoles={['super-admin', 'admin']}>
-              <EmployeesPage />
+              <DutySlipEmbedPage section="users" />
             </RequireAuth>
           }
         />
@@ -140,7 +149,7 @@ export function StaffPortalApp() {
           path="super-admin/employees"
           element={
             <RequireAuth allowedRoles={['super-admin', 'admin']}>
-              <EmployeesPage />
+              <DutySlipEmbedPage section="users" />
             </RequireAuth>
           }
         />
@@ -148,7 +157,7 @@ export function StaffPortalApp() {
           path="employees"
           element={
             <RequireAuth allowedRoles={['super-admin', 'admin']}>
-              <EmployeesPage />
+              <DutySlipEmbedPage section="users" />
             </RequireAuth>
           }
         />
@@ -225,6 +234,32 @@ export function StaffPortalApp() {
               <DriversPage />
             </RequireAuth>
           }
+        />
+
+        {/* Duty Slip tools reuse the authenticated Flask session through the same-origin proxy. */}
+        <Route
+          path="duty-slips/register"
+          element={<RequireAuth allowedRoles={ALL_ROLES}><DutySlipEmbedPage section="register" /></RequireAuth>}
+        />
+        <Route
+          path="duty-slips/records"
+          element={<RequireAuth allowedRoles={ALL_ROLES}><DutySlipEmbedPage section="records" /></RequireAuth>}
+        />
+        <Route
+          path="duty-slips/fleet"
+          element={<RequireAuth allowedRoles={['super-admin', 'admin']}><DutySlipEmbedPage section="fleet" /></RequireAuth>}
+        />
+        <Route
+          path="duty-slips/providers"
+          element={<RequireAuth allowedRoles={['super-admin', 'admin']}><DutySlipEmbedPage section="providers" /></RequireAuth>}
+        />
+        <Route
+          path="duty-slips/submissions"
+          element={<RequireAuth allowedRoles={['super-admin', 'admin']}><DutySlipEmbedPage section="submissions" /></RequireAuth>}
+        />
+        <Route
+          path="duty-slips/users"
+          element={<RequireAuth allowedRoles={['super-admin', 'admin']}><DutySlipEmbedPage section="users" /></RequireAuth>}
         />
 
         {/* Finance */}

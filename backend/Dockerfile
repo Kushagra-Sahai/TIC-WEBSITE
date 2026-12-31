@@ -3,8 +3,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app ./app
-COPY route_service.py ./route_service.py
+COPY backend/app ./app
+COPY backend/route_service.py ./route_service.py
 RUN useradd --create-home --uid 10001 appuser && mkdir -p /srv/tic/storage && chown -R appuser:appuser /app /srv/tic
 USER appuser
 EXPOSE 8000

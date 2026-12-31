@@ -62,8 +62,7 @@ export function AdminDashboardPage() {
     notify('Quotation approved', `${quoteNo} marked as Sent.`);
   };
 
-  const employeesRoute =
-    user?.role === 'super-admin' ? '/staff/super-admin/employees' : '/staff/admin/employees';
+  const employeesRoute = '/staff/duty-slips/users';
 
   return (
     <div className="space-y-6">

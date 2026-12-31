@@ -10,7 +10,9 @@ services:
       timeout: 5s
       retries: 3
   api:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     environment:
       MONGO_URL: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DATABASE}?authSource=${MONGO_DATABASE}
@@ -31,6 +33,44 @@ services:
     networks: [edge, data]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  duty-slip:
+    build:
+      context: .
+      dockerfile: "TIC DUTY SLIP REGISTER whatsapp fASTER/Dockerfile"
+    restart: unless-stopped
+    environment:
+      SECRET_KEY: ${DUTY_SLIP_SECRET_KEY:?Set DUTY_SLIP_SECRET_KEY in .env}
+      ADMIN_USERNAME: ${DUTY_SLIP_ADMIN_USERNAME:?Set DUTY_SLIP_ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD_HASH: ${DUTY_SLIP_ADMIN_PASSWORD_HASH:?Set DUTY_SLIP_ADMIN_PASSWORD_HASH in .env}
+      EMPLOYEE_PASSWORD_ENCRYPTION_KEY: ${DUTY_SLIP_EMPLOYEE_PASSWORD_ENCRYPTION_KEY:-}
+      SESSION_COOKIE_SECURE: ${DUTY_SLIP_SESSION_COOKIE_SECURE:-true}
+      SESSION_LIFETIME_DAYS: ${DUTY_SLIP_SESSION_LIFETIME_DAYS:-30}
+      LOGIN_MAX_ATTEMPTS: ${DUTY_SLIP_LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_ATTEMPT_WINDOW_SECONDS: ${DUTY_SLIP_LOGIN_ATTEMPT_WINDOW_SECONDS:-300}
+      LOGIN_LOCKOUT_SECONDS: ${DUTY_SLIP_LOGIN_LOCKOUT_SECONDS:-900}
+      GOOGLE_DRIVE_BACKUP_ENABLED: ${DUTY_SLIP_GOOGLE_DRIVE_BACKUP_ENABLED:-false}
+      GOOGLE_DRIVE_FOLDER_ID: ${DUTY_SLIP_GOOGLE_DRIVE_FOLDER_ID:-}
+      GOOGLE_DRIVE_CLIENT_ID: ${DUTY_SLIP_GOOGLE_DRIVE_CLIENT_ID:-}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${DUTY_SLIP_GOOGLE_DRIVE_CLIENT_SECRET:-}
+      GOOGLE_DRIVE_REFRESH_TOKEN: ${DUTY_SLIP_GOOGLE_DRIVE_REFRESH_TOKEN:-}
+      GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON: ${DUTY_SLIP_GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON:-}
+      GOOGLE_DRIVE_SERVICE_ACCOUNT_FILE: ${DUTY_SLIP_GOOGLE_DRIVE_SERVICE_ACCOUNT_FILE:-}
+      GOOGLE_DRIVE_BACKUP_DELAY_SECONDS: ${DUTY_SLIP_GOOGLE_DRIVE_BACKUP_DELAY_SECONDS:-20}
+      DISABLE_BOOTSTRAP_ADMIN: "true"
+      TRUSTED_PROXY_HOPS: "1"
+      PUBLIC_BASE_URL: https://${DOMAIN}/duty-slip/
+      TIC_STORAGE_BACKEND: json
+      TIC_DATA_DIR: /srv/tic/storage/data
+      TIC_UPLOADS_DIR: /srv/tic/storage/uploads
+      DRIVER_RECOVERY_GRANT_ENABLED: "false"
+      DRIVER_ACCESS_TOKEN_TTL_SECONDS: ${DRIVER_ACCESS_TOKEN_TTL_SECONDS:-7776000}
+    volumes: [duty_slip_storage:/srv/tic/storage]
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -62,7 +102,7 @@ services:
     volumes:
       - ./deploy/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./deploy/certs:/etc/nginx/certs:ro
-    depends_on: [frontend, api]
+    depends_on: [frontend, api, duty-slip]
     networks: [edge]
   backup:
     image: mongo:8.0
@@ -86,3 +126,4 @@ networks:
 volumes:
   tic_mongo: {}
   tic_storage: {}
+  duty_slip_storage: {}

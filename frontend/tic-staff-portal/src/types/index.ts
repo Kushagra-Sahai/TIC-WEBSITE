@@ -71,7 +71,6 @@ export interface StaffUser {
   lastLogin: string;
   shift: string;
   assignedCount?: number;
-  passwordDemo: string; // Frontend demo authentication only; never store plaintext passwords in production.
 }
 
 export interface BookingHistoryEntry {

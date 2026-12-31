@@ -94,9 +94,15 @@ export function Footer() {
             <ul className="space-y-2.5 text-sm text-white/75">
               {COMPANY.footerLinks.company.map((link) => (
                 <li key={link.path}>
-                  <Link to={link.path} className="hover:text-white transition-colors">
-                    {link.label}
-                  </Link>
+                  {'external' in link && link.external ? (
+                    <a href={link.path} className="hover:text-white transition-colors">
+                      {link.label}
+                    </a>
+                  ) : (
+                    <Link to={link.path} className="hover:text-white transition-colors">
+                      {link.label}
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>

@@ -1,71 +1,105 @@
 import type { PortalRole, StaffUser } from '../types';
-import { apiUrl } from '../../../src/lib/api';
 
-/**
- * Prepared API integration boundary for future backend connectivity.
- * In this frontend-only build, all operations run against local demo state.
- * Replace base URL & headers when wiring Express/Next.js/MongoDB APIs.
- */
 export const STAFF_API_CONFIG = {
-  baseUrl: '/api/staff',
-  mode: 'demo-local' as 'demo-local' | 'live-api',
+  baseUrl: '/duty-slip/api',
+  mode: 'shared-duty-slip-session' as const,
 };
+
+export type SafeStaffUser = StaffUser;
 
 export interface LoginResponse {
   ok: boolean;
-  error?: 'invalid' | 'disabled';
-  user?: Omit<StaffUser, 'passwordDemo'>;
+  error?: 'invalid' | 'locked' | 'unavailable';
+  user?: SafeStaffUser;
   redirectTo?: string;
 }
 
-export async function authenticateStaffDemo(
-  name: string,
-  password: string,
-  directory: StaffUser[]
-): Promise<LoginResponse> {
-  const normalizedName = name.trim().toLocaleLowerCase();
+interface DutySlipSessionResponse {
+  authenticated?: boolean;
+  username?: string;
+  displayName?: string;
+  role?: 'admin' | 'employee' | null;
+}
 
-  if (normalizedName === 'amit sahai') {
-    try {
-      const response = await fetch(apiUrl('/admin/login'), {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'amit sahai', password }),
-      });
-      if (!response.ok) return { ok: false, error: 'invalid' };
-      const owner = directory.find((item) => item.role === 'super-admin');
-      if (!owner) return { ok: false, error: 'disabled' };
-      const { passwordDemo: _ignored, ...safeUser } = owner;
-      void _ignored;
-      return { ok: true, user: safeUser, redirectTo: '/staff/super-admin/dashboard' };
-    } catch {
-      return { ok: false, error: 'invalid' };
-    }
-  }
+function portalRole(role: 'admin' | 'employee'): PortalRole {
+  return role === 'admin' ? 'admin' : 'employee';
+}
 
-  await new Promise((r) => setTimeout(r, 550));
-  const user = directory.find((u) => u.name.trim().toLocaleLowerCase() === normalizedName);
+function safePortalUser(session: DutySlipSessionResponse): SafeStaffUser | null {
+  if (!session.authenticated || !session.role) return null;
 
-  if (!user || user.passwordDemo !== password) {
-    return { ok: false, error: 'invalid' };
-  }
-  if (!user.active) {
-    return { ok: false, error: 'disabled' };
-  }
-
-  const roleRedirectMap: Record<PortalRole, string> = {
-    'super-admin': '/staff/super-admin/dashboard',
-    admin: '/staff/admin/dashboard',
-    'booking-manager': '/staff/admin/dashboard',
-    'accounts-manager': '/staff/admin/dashboard',
-    'fleet-manager': '/staff/admin/dashboard',
-    employee: '/staff/employee/dashboard',
+  const role = portalRole(session.role);
+  const username = (session.username || session.displayName || role).trim();
+  const displayName = (session.displayName || username).trim();
+  const normalizedId = username.toLocaleUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return {
+    id: `duty-slip-${role}-${normalizedId}`,
+    employeeId: role === 'admin' ? 'TIC-ADMIN' : `TIC-EMP-${normalizedId || 'USER'}`,
+    name: displayName,
+    email: '',
+    phone: '',
+    department: role === 'admin' ? 'Administration' : 'Operations',
+    role,
+    roleLabel: role === 'admin' ? 'Admin' : 'Employee',
+    active: true,
+    joinedDate: '',
+    lastLogin: new Date().toISOString(),
+    shift: role === 'admin' ? 'Full Access' : 'Staff Access',
   };
+}
 
-  const { passwordDemo: _ignored, ...safeUser } = user;
-  void _ignored;
-  return { ok: true, user: safeUser, redirectTo: roleRedirectMap[user.role] };
+async function readSession(): Promise<LoginResponse> {
+  try {
+    const response = await fetch(`${STAFF_API_CONFIG.baseUrl}/session`, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!response.ok) return { ok: false, error: 'invalid' };
+    const payload = (await response.json()) as DutySlipSessionResponse;
+    const user = safePortalUser(payload);
+    if (!user) return { ok: false, error: 'invalid' };
+    return {
+      ok: true,
+      user,
+      redirectTo: user.role === 'employee' ? '/staff/employee/dashboard' : '/staff/admin/dashboard',
+    };
+  } catch {
+    return { ok: false, error: 'unavailable' };
+  }
+}
+
+export async function getSharedStaffSession(): Promise<LoginResponse> {
+  return readSession();
+}
+
+export async function authenticateStaff(name: string, password: string): Promise<LoginResponse> {
+  try {
+    const response = await fetch(`${STAFF_API_CONFIG.baseUrl}/login`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: name.trim(), password }),
+    });
+    if (response.status === 401) return { ok: false, error: 'invalid' };
+    if (response.status === 429) return { ok: false, error: 'locked' };
+    if (!response.ok) return { ok: false, error: 'unavailable' };
+    return readSession();
+  } catch {
+    return { ok: false, error: 'unavailable' };
+  }
+}
+
+export async function logoutSharedStaffSession(): Promise<void> {
+  try {
+    await fetch(`${STAFF_API_CONFIG.baseUrl}/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch {
+    // Local portal state is cleared even when the server is unreachable.
+  }
 }
 
 export function exportRowsToCsv(filename: string, headers: string[], rows: (string | number)[][]) {

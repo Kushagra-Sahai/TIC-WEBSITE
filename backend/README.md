@@ -13,7 +13,9 @@ This FastAPI service runs beside MongoDB on TIC's server. MongoDB is only on the
 
 ## Environment
 
-Copy root `.env.example` to `.env` and set strong MongoDB and JWT secrets. `ORS_API_KEY` is optional; if used, create the free key and set it on the backend service only. With separate frontend and backend deployments, set `VITE_API_URL` to the API origin and set `ORS_API_KEY` on Render's backend service, not on the static frontend or in a `VITE_*` variable. `CORS_ORIGINS` must include the exact frontend origin. The cookie settings should be `secure` behind HTTPS.
+Install the shared Python dependencies from the workspace root with `pip install -r requirements.txt`. The backend's `requirements.txt` is a compatibility include, not a separate dependency list.
+
+Copy the workspace-root `.env.example` to the workspace-root `.env` and set strong MongoDB and JWT secrets. `ORS_API_KEY` is optional; if used, create the free key and set it on the backend service only. With separate frontend and backend deployments, set `VITE_API_URL` to the API origin and set `ORS_API_KEY` on Render's backend service, not on the static frontend or in a `VITE_*` variable. `CORS_ORIGINS` must include the exact frontend origin. The cookie settings should be `secure` behind HTTPS.
 
 ## Maps and routing
 

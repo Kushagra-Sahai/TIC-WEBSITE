@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import type {
   ActivityLogItem,
   ContentSectionItem,
@@ -39,8 +39,12 @@ import {
   INITIAL_TASKS,
   INITIAL_VEHICLES,
 } from '../data/mockData';
-import { authenticateStaffDemo, type LoginResponse } from '../lib/api';
-import { apiUrl } from '../../../src/lib/api';
+import {
+  authenticateStaff,
+  getSharedStaffSession,
+  logoutSharedStaffSession,
+  type LoginResponse,
+} from '../lib/api';
 
 export interface ToastMessage {
   id: string;
@@ -49,10 +53,11 @@ export interface ToastMessage {
   variant?: 'default' | 'success' | 'error';
 }
 
-type SafeStaffUser = Omit<StaffUser, 'passwordDemo'>;
+type SafeStaffUser = StaffUser;
 
 interface PortalContextValue {
   user: SafeStaffUser | null;
+  authReady: boolean;
   login: (name: string, password: string) => Promise<LoginResponse>;
   logout: () => void;
   updateProfile: (updates: Partial<Pick<SafeStaffUser, 'name' | 'email' | 'phone' | 'shift'>>) => void;
@@ -104,14 +109,8 @@ const PortalContext = createContext<PortalContextValue | null>(null);
 const SESSION_KEY = 'tic_staff_portal_user_v2';
 
 export function PortalProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<SafeStaffUser | null>(() => {
-    try {
-      const saved = sessionStorage.getItem(SESSION_KEY);
-      return saved ? (JSON.parse(saved) as SafeStaffUser) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState<SafeStaffUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>(INITIAL_STAFF_USERS);
@@ -132,6 +131,34 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [tasks, setTasks] = useState<StaffTask[]>(INITIAL_TASKS);
   const [contentSections, setContentSections] = useState<ContentSectionItem[]>(INITIAL_CONTENT_SECTIONS);
   const [systemHealth, setSystemHealth] = useState<SystemHealthData>(INITIAL_SYSTEM_HEALTH);
+
+  useEffect(() => {
+    let active = true;
+    getSharedStaffSession()
+      .then((res) => {
+        if (!active) return;
+        setUser(res.ok ? res.user ?? null : null);
+        if (res.ok && res.user) {
+          try {
+            sessionStorage.setItem(SESSION_KEY, JSON.stringify(res.user));
+          } catch {
+            // The server session remains authoritative if storage is unavailable.
+          }
+        } else {
+          try {
+            sessionStorage.removeItem(SESSION_KEY);
+          } catch {
+            // Ignore unavailable browser storage.
+          }
+        }
+      })
+      .finally(() => {
+        if (active) setAuthReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -165,7 +192,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = async (name: string, password: string): Promise<LoginResponse> => {
-    const res = await authenticateStaffDemo(name, password, staffUsers);
+    const res = await authenticateStaff(name, password);
     if (res.ok && res.user) {
       setUser(res.user);
       try {
@@ -185,9 +212,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    if (user?.name.toLocaleLowerCase() === 'amit sahai') {
-      void fetch(apiUrl('/admin/logout'), { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' } });
-    }
+    void logoutSharedStaffSession();
     notify('Signed out', 'Your staff portal session has ended.', 'default');
   };
 
@@ -209,6 +234,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     <PortalContext.Provider
       value={{
         user,
+        authReady,
         login,
         logout,
         updateProfile,

@@ -51,6 +51,7 @@ export const COMPANY = {
       { label: 'Privacy Policy', path: '/privacy-policy' },
       { label: 'Terms & Conditions', path: '/terms-and-conditions' },
       { label: 'Staff Portal', path: '/staff/login' },
+      { label: 'Duty Slip Register', path: '/duty-slip/', external: true },
     ],
   },
 } as const;

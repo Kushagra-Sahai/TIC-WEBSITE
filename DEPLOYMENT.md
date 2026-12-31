@@ -6,19 +6,9 @@ This stack serves the existing React site through Nginx and stores enquiries in 
 
 Use a Linux server with Docker Compose v2. Point `example.com`, `www.example.com`, and `api.example.com` A/AAAA records at the server. Enable DNSSEC at the authoritative DNS provider, publish CAA records for the certificate authority you use, and disable DNS zone transfers to untrusted hosts. Permit inbound TCP 80 and 443 only; keep SSH restricted to trusted administrator addresses or a VPN. Do not create public DNS records for MongoDB.
 
-Copy `.env.example` to `.env`, set `DOMAIN`, and replace all secrets. Generate long hex-only Mongo credentials and a session secret (for example with `openssl rand -hex 32`). Keep `.env` owner-readable only and out of version control. MongoDB creates a separate application user limited to read/write access on the TIC database; only the backup and Mongo health-check containers use the root credential. `ADMIN_USERS` is a JSON map of username to role and PBKDF2-SHA256 password hash. Generate a hash with:
+Copy the workspace-root `.env.example` to the workspace-root `.env`, set `DOMAIN`, and replace the secret placeholders. This single environment file configures both the FastAPI and Duty Slip services; Duty Slip values use the `DUTY_SLIP_` prefix. Generate long random secrets with `openssl rand -hex 32`. Create a Werkzeug password hash for `DUTY_SLIP_ADMIN_PASSWORD_HASH` with `python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash(input('Password: ')))"`. Keep `.env` owner-readable only and out of version control. MongoDB creates a separate application user limited to read/write access on the TIC database; only the backup and Mongo health-check containers use the root credential.
 
-```sh
-python3 - <<'PY'
-import hashlib, secrets
-salt = secrets.token_bytes(16)
-password = input('Admin password: ').encode()
-digest = hashlib.pbkdf2_hmac('sha256', password, salt, 310000).hex()
-print(f'pbkdf2:310000:{salt.hex()}:{digest}')
-PY
-```
-
-Supported roles are `admin`, `manager`, and `viewer`. Only `admin` may read audit logs. The admin API uses an eight-hour HttpOnly, Secure, SameSite=Strict cookie. Keep account credentials unique and use VPN access controls at the firewall when practical.
+The FastAPI super-admin is provisioned interactively with `python scripts/create_superadmin.py`. Review the existing employee inventory first; the script refuses an occupied ID or existing Amit Sahai record so it cannot silently create a duplicate. Keep account credentials unique and use VPN access controls at the firewall when practical.
 
 ## Certificates and startup
 

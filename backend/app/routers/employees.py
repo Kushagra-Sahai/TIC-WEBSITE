@@ -36,6 +36,19 @@ def require_manager(staff: dict):
         raise HTTPException(403, "Employee administration permission required")
 
 
+def protect_superadmin(target: dict | None, staff: dict) -> None:
+    """Ordinary admins may not alter the identity holding SUPER_ADMIN."""
+    if target and target.get("role") == "super-admin" and staff.get("role") != "super-admin":
+        raise HTTPException(403, "Only the super-admin can manage the primary administrator account")
+
+
+def manageable_employee_filter(employee_id: str, staff: dict) -> dict:
+    query = {"employee_id": employee_id.upper()}
+    if staff.get("role") != "super-admin":
+        query["role"] = {"$ne": "super-admin"}
+    return query
+
+
 def public_employee(doc: dict) -> dict:
     doc = dict(doc)
     doc["id"] = str(doc.pop("_id"))
@@ -86,28 +99,38 @@ def get_employee(employee_id: str, staff: dict = Depends(current_staff)):
 @router.put("/{employee_id}")
 def update_employee(employee_id: str, body: EmployeeUpdate, staff: dict = Depends(current_staff), _: None = Depends(require_csrf)):
     require_manager(staff)
+    target = db.employees.find_one({"employee_id": employee_id.upper()})
+    if not target:
+        raise HTTPException(404, "Employee not found")
+    protect_superadmin(target, staff)
     values = body.model_dump(exclude_unset=True, exclude_none=True)
     if "role" in values and (values["role"] not in ROLES or values["role"] == "super-admin" and staff["role"] != "super-admin"):
         raise HTTPException(403, "Cannot assign this role")
     if "email" in values:
         values["email"] = str(values["email"]).lower()
     values["updated_at"] = datetime.now(timezone.utc)
-    result = db.employees.find_one_and_update({"employee_id": employee_id.upper()}, {"$set": values}, return_document=True)
+    result = db.employees.find_one_and_update(manageable_employee_filter(employee_id, staff), {"$set": values}, return_document=True)
     if not result:
-        raise HTTPException(404, "Employee not found")
+        raise HTTPException(409, "Employee changed during this request; reload and try again")
+    db.audit_logs.insert_one({"actor_id": str(staff["_id"]), "employee_id": staff["employee_id"], "action": "employee_updated", "record_id": employee_id.upper(), "fields": list(values), "created_at": values["updated_at"]})
     return public_employee(result)
 
 
 @router.patch("/{employee_id}/status")
 def employee_status(employee_id: str, active: bool, staff: dict = Depends(current_staff), _: None = Depends(require_csrf)):
     require_manager(staff)
+    target = db.employees.find_one({"employee_id": employee_id.upper()})
+    if not target:
+        raise HTTPException(404, "Employee not found")
+    protect_superadmin(target, staff)
     if employee_id.upper() == staff["employee_id"] and not active:
         raise HTTPException(400, "You cannot deactivate your own account")
-    result = db.employees.find_one_and_update({"employee_id": employee_id.upper()}, {"$set": {"active": active, "account_status": "active" if active else "inactive", "updated_at": datetime.now(timezone.utc)}}, return_document=True)
+    result = db.employees.find_one_and_update(manageable_employee_filter(employee_id, staff), {"$set": {"active": active, "account_status": "active" if active else "inactive", "updated_at": datetime.now(timezone.utc)}}, return_document=True)
     if not result:
         raise HTTPException(404, "Employee not found")
     if not active:
         db.refresh_sessions.delete_many({"employee_id": employee_id.upper()})
+    db.audit_logs.insert_one({"actor_id": str(staff["_id"]), "employee_id": staff["employee_id"], "action": "employee_status_changed", "record_id": employee_id.upper(), "active": active, "created_at": datetime.now(timezone.utc)})
     return public_employee(result)
 
 
@@ -116,8 +139,13 @@ def reset_password(employee_id: str, password: str, staff: dict = Depends(curren
     require_manager(staff)
     if len(password) < 12:
         raise HTTPException(422, "Password must be at least 12 characters")
-    result = db.employees.update_one({"employee_id": employee_id.upper()}, {"$set": {"password_hash": hash_password(password), "updated_at": datetime.now(timezone.utc)}})
-    if not result.matched_count:
+    target = db.employees.find_one({"employee_id": employee_id.upper()})
+    if not target:
         raise HTTPException(404, "Employee not found")
+    protect_superadmin(target, staff)
+    result = db.employees.update_one(manageable_employee_filter(employee_id, staff), {"$set": {"password_hash": hash_password(password), "updated_at": datetime.now(timezone.utc)}})
+    if not result.matched_count:
+        raise HTTPException(409, "Employee changed during this request; reload and try again")
     db.refresh_sessions.delete_many({"employee_id": employee_id.upper()})
+    db.audit_logs.insert_one({"actor_id": str(staff["_id"]), "employee_id": staff["employee_id"], "action": "employee_password_reset", "record_id": employee_id.upper(), "created_at": datetime.now(timezone.utc)})
     return {"ok": True}
