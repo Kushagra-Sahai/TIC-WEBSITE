@@ -1,0 +1,145 @@
+TIC DUTY SLIP REGISTER - UBUNTU SERVER SETUP, STEP BY STEP
+==========================================================
+
+What you need:
+  - The new PC, plugged into the router with an Ethernet cable
+  - A USB flash drive, 8 GB or bigger (it will be ERASED)
+  - This Windows PC
+  - A domain added to a free Cloudflare account (for the HTTPS web address)
+
+
+STEP 1 - MAKE THE INSTALL USB  (on this Windows PC)
+---------------------------------------------------
+1. Download "Ubuntu Server 24.04 LTS" from  https://ubuntu.com/download/server
+2. Download Rufus from  https://rufus.ie  and open it.
+3. Device = your USB.  Boot selection = SELECT -> the Ubuntu .iso file.
+4. Click START. If asked, choose "Write in ISO Image mode". Wait until READY.
+5. (Optional) Copy this text file onto the USB afterwards so you have it with you.
+
+
+STEP 2 - INSTALL UBUNTU SERVER  (on the new PC)
+-----------------------------------------------
+1. Plug in the USB and turn the PC on. Press F12 / F11 / F9 / Esc (depends on
+   the brand) to get the boot menu, and pick the USB.
+2. Choose "Try or Install Ubuntu Server".
+3. Language: English.  Keyboard: English (US).
+4. Type of install: "Ubuntu Server" (not minimized).
+5. Network: the Ethernet card should show an IP address like 192.168.1.50.
+   WRITE THIS IP DOWN. Continue.
+6. Proxy: leave empty.  Mirror: leave as is.
+7. Storage: "Use an entire disk" -> Done -> Continue (this erases the PC's disk).
+8. Profile: your name, server name (e.g. tic-server), username and password.
+   WRITE THE USERNAME AND PASSWORD DOWN.
+9. Ubuntu Pro: Skip.
+10. SSH: TICK "Install OpenSSH server". Do not import a key.
+11. Featured snaps: tick nothing. Done.
+12. When it says "Reboot Now", remove the USB and press Enter.
+13. Log in with your username and password. Type this to see the IP again:
+       ip a
+    (look for "inet 192.168.x.x" under the Ethernet card, e.g. enp2s0)
+
+
+STEP 3 - CONNECT FROM THIS WINDOWS PC
+-------------------------------------
+From now on you can sit at this Windows PC and copy/paste commands.
+Open PowerShell and type (use your username and IP):
+
+    ssh yourusername@192.168.1.50
+
+Type "yes" the first time, then your Ubuntu password (it shows nothing while
+you type, that is normal).
+
+Router: in the router's settings, reserve this IP for the server
+(called "DHCP reservation" or "static lease") so it never changes.
+PC BIOS: if there is an option "Restore on AC power loss", set it to "Power On"
+so the server starts by itself after a power cut.
+
+
+STEP 4 - INSTALL THE APP  (in the SSH window)
+---------------------------------------------
+Copy these two lines:
+
+    sudo apt-get update && sudo apt-get install -y git
+    sudo git clone https://github.com/Kushagra-Sahai/tic-duty-slip-register.git /opt/tic/app
+
+(If it asks for a GitHub username/password: the password is a GitHub
+"personal access token", made at github.com -> Settings -> Developer settings.)
+
+Then run the setup script:
+
+    sudo bash /opt/tic/app/scripts/ubuntu_install.sh
+
+It will ask:
+  - Web address drivers will open  ->  e.g.  https://tic.yourdomain.com
+  - Admin username                 ->  press Enter for "admin"
+  - Admin password (twice)         ->  the password staff will use to log in
+
+At the end it must print "DONE. The app is running."
+If it prints an error, run this and send the output:
+    sudo journalctl -u tic -n 50 --no-pager
+
+
+STEP 5 - BRING OVER THE OLD DATA  (pick ONE)
+--------------------------------------------
+A) From Google Drive backup:
+   Put the Google Drive values from Render into the settings file:
+       sudo nano /opt/tic/app/.env
+   (GOOGLE_DRIVE_BACKUP_ENABLED=true, GOOGLE_DRIVE_CLIENT_ID,
+    GOOGLE_DRIVE_CLIENT_SECRET, GOOGLE_DRIVE_REFRESH_TOKEN, GOOGLE_DRIVE_FOLDER_ID)
+   Save: Ctrl+O, Enter, Ctrl+X.   Then:
+       sudo systemctl restart tic
+   and use the restore option inside the app.
+
+B) Copy the folders by hand (from this Windows PC, in PowerShell):
+       scp -r data uploads yourusername@192.168.1.50:/tmp/
+   Then in the SSH window:
+       sudo cp -r /tmp/data/. /opt/tic/storage/data/
+       sudo cp -r /tmp/uploads/. /opt/tic/storage/uploads/
+       sudo chown -R tic:tic /opt/tic/storage
+       sudo systemctl restart tic
+
+
+STEP 6 - PUT IT ON THE INTERNET WITH HTTPS  (Cloudflare Tunnel)
+---------------------------------------------------------------
+The phone camera and GPS only work on https:// addresses, and drivers on the
+road need to reach it from outside the office. The tunnel does both, and no
+router ports need opening.
+
+1. Go to https://one.dash.cloudflare.com  -> Networks -> Tunnels
+   -> Create a tunnel -> Cloudflared -> name it "tic" -> Save.
+2. Choose "Debian" and "64-bit". Cloudflare shows install commands.
+   Copy them ALL into the SSH window and run them. The last one looks like:
+       sudo cloudflared service install eyJhIjoi...
+3. Back in Cloudflare, "Public Hostname":
+       Subdomain: tic     Domain: yourdomain.com
+       Type: HTTP         URL: 127.0.0.1:3000
+   Save.
+4. The address must be the SAME one you typed in Step 4. If not, fix it:
+       sudo nano /opt/tic/app/.env      (PUBLIC_BASE_URL=...)
+       sudo systemctl restart tic
+
+
+STEP 7 - TEST
+-------------
+On your phone, using MOBILE DATA (Wi-Fi off):
+  1. Open  https://tic.yourdomain.com/api/health   -> should show ok
+  2. Open  https://tic.yourdomain.com   -> log in as admin
+  3. Make a test slip, open the driver link on the phone, check that it asks
+     for camera and location.
+
+
+DAILY USE / USEFUL COMMANDS
+---------------------------
+Is it running?        sudo systemctl status tic
+See errors:           sudo journalctl -u tic -n 50 --no-pager
+Restart:              sudo systemctl restart tic
+Change settings:      sudo nano /opt/tic/app/.env   then restart
+
+Update to new code (after pushing from Windows):
+    cd /opt/tic/app && sudo git pull
+    sudo /opt/tic/venv/bin/pip install -r requirements.txt
+    sudo chown -R tic:tic /opt/tic
+    sudo systemctl restart tic
+
+All slips and photos live in /opt/tic/storage. Updates never touch it.
+Keep the Google Drive backup turned on.

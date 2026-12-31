@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Travel Info Center | Car Providers</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+  <style>
+    .module-nav{display:flex;gap:.55rem;flex-wrap:wrap;margin-bottom:1rem}.module-nav a{padding:.7rem 1rem;border:1px solid #c6a15c;border-radius:8px;color:inherit;text-decoration:none}.module-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem}.record-row{display:flex;justify-content:space-between;gap:1rem;align-items:center;padding:.85rem 0;border-bottom:1px solid #d9dce1}.record-actions{display:flex;gap:.45rem;flex-wrap:wrap}.record-actions button{font-size:.82rem}.subtle{opacity:.72}
+  </style>
+</head>
+<body class="page-shell">
+  <div class="backdrop"></div>
+  <header class="hero compact-hero panel-hero">
+    <div class="hero-copy"><div class="brand-lockup"><img class="brand-logo" src="/assets/company-logo.jpeg" alt="Travel Info Center logo" /><div class="brand-meta"><p class="brand-name">Travel Info Center</p><p class="brand-location">Varanasi</p></div></div><h1>Car Providers, Cars &amp; Drivers</h1><p class="lead">Manage internal provider records, fleet associations, driver assignments, and provider usage files.</p></div>
+    <nav class="nav-links panel-nav"><a class="nav-link" href="/">Duty Slip Panel</a><a class="nav-link" href="/admin.html">Admin Dashboard</a><button id="logout-button" class="ghost-button" type="button">Logout</button></nav>
+  </header>
+  <main class="content-stack">
+    <nav class="module-nav" aria-label="Provider module sections"><a href="#providers">Car Providers</a><a href="#cars">Car Management</a><a href="#drivers">Driver Management</a><a href="#history">Usage History</a></nav>
+    <div id="module-status" class="status-banner info">Loading provider records…</div>
+    <section id="providers" class="module-grid">
+      <article class="card"><div class="section-heading"><p class="section-tag">Car Providers</p><h2>Add Car Provider</h2></div><form id="provider-form" class="form-grid"><label>Provider Name<input name="name" required maxlength="191" /></label><label>Contact Number<input name="contactNumber" type="tel" required autocomplete="tel" /></label><div class="full-width button-row"><button class="primary-button" type="submit">Save Provider</button><button id="cancel-provider-edit" class="ghost-button" type="button" hidden>Cancel Edit</button></div></form></article>
+      <article class="card"><div class="section-heading"><p class="section-tag">Provider Directory</p><h2>Registered Providers</h2></div><label>Search providers<input id="provider-search" type="search" placeholder="Name or contact" /></label><label>Status<select id="provider-filter"><option value="all">All providers</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label><div id="provider-list"></div></article>
+    </section>
+    <section id="cars" class="module-grid">
+      <article class="card"><div class="section-heading"><p class="section-tag">Fleet</p><h2>Add Or Edit Car</h2></div><form id="car-form" class="form-grid"><label>Car Registration Number<input name="car_number" required /></label><label>Car Model<input name="model" required /></label><label>Car Provider<select name="providerId" required><option value="">Select provider</option></select></label><label>Status<select name="isActive"><option value="true">Active</option><option value="false">Inactive</option></select></label><div class="full-width button-row"><button class="primary-button" type="submit">Save Car</button><button id="cancel-car-edit" class="ghost-button" type="button" hidden>Cancel Edit</button></div></form></article>
+      <article class="card"><div class="section-heading"><p class="section-tag">Car Management</p><h2>Registered Cars</h2></div><label>Search registration or model<input id="car-search" type="search" /></label><label>Provider<select id="car-filter"><option value="all">All providers</option></select></label><div id="car-list"></div></article>
+    </section>
+    <section id="drivers" class="module-grid">
+      <article class="card"><div class="section-heading"><p class="section-tag">Drivers</p><h2>Add Or Edit Driver</h2></div><form id="driver-form" class="form-grid"><label>Driver Name<input name="name" required maxlength="191" /></label><label>Contact Number<input name="contactNumber" type="tel" required autocomplete="tel" /></label><div class="full-width button-row"><button class="primary-button" type="submit">Save Driver</button><button id="cancel-driver-edit" class="ghost-button" type="button" hidden>Cancel Edit</button></div></form></article>
+      <article class="card"><div class="section-heading"><p class="section-tag">Driver Directory</p><h2>Registered Drivers</h2></div><label>Search drivers<input id="driver-search" type="search" placeholder="Name or contact" /></label><label>Status<select id="driver-filter"><option value="all">All drivers</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label><div id="driver-list"></div></article>
+    </section>
+    <section id="history" class="card"><div class="section-heading"><p class="section-tag">Provider Activity</p><h2>Provider Car Usage &amp; Duty Slips</h2></div><p class="subtle">Select a provider below to view its assigned cars and saved duty slip history.</p><div id="provider-history" class="dashboard-grid compact-grid"><div class="empty-state">Choose “View history” on a provider.</div></div></section>
+  </main>
+  <script src="/js/auth.js"></script><script src="/js/providers.js"></script>
+</body>
+</html>
