@@ -8,3 +8,5 @@ __pycache__/
 frontend/.aistudio/
 deploy/certs/*.pem
 deploy/certs/*.key
+
+.vercel

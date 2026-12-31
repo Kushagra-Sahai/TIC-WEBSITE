@@ -62,13 +62,17 @@ services:
       DISABLE_BOOTSTRAP_ADMIN: "true"
       TRUSTED_PROXY_HOPS: "1"
       PUBLIC_BASE_URL: https://${DOMAIN}/duty-slip/
-      TIC_STORAGE_BACKEND: json
+      TIC_STORAGE_BACKEND: mongo
       TIC_DATA_DIR: /srv/tic/storage/data
       TIC_UPLOADS_DIR: /srv/tic/storage/uploads
       DRIVER_RECOVERY_GRANT_ENABLED: "false"
       DRIVER_ACCESS_TOKEN_TTL_SECONDS: ${DRIVER_ACCESS_TOKEN_TTL_SECONDS:-7776000}
+      MONGO_URL: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DATABASE:-tic_database}?authSource=${MONGO_DATABASE:-tic_database}
+      MONGO_DATABASE: ${MONGO_DATABASE:-tic_database}
     volumes: [duty_slip_storage:/srv/tic/storage]
-    networks: [edge]
+    depends_on:
+      mongo: {condition: service_healthy}
+    networks: [edge, data]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health', timeout=3)"]
       interval: 30s

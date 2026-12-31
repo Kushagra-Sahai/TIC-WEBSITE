@@ -14,4 +14,17 @@
   }
 
   window.TicApp = { basePath, url };
+
+  // Keep the embed opt-in through same-origin page navigation. The server
+  // allows framing only on requests carrying this flag.
+  if (new URLSearchParams(window.location.search).get("portalEmbed") === "1") {
+    document.addEventListener("click", (event) => {
+      const anchor = event.target.closest?.("a[href]");
+      if (!anchor || anchor.target === "_blank" || event.defaultPrevented) return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin || destination.hash === window.location.hash) return;
+      destination.searchParams.set("portalEmbed", "1");
+      anchor.href = destination.href;
+    }, true);
+  }
 })();

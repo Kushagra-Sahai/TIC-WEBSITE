@@ -392,6 +392,8 @@ function renderRecentSlips(items = []) {
                     <div class="detail-list">
                       <span><strong>Start Meter:</strong> ${escapeHtml(item.startMeter || "-")}</span>
                       <span><strong>Opening Saved:</strong> ${escapeHtml(item.openingSavedAt || item.updatedAt || item.timestamp || "-")}</span>
+                      <span><strong>GPS Location:</strong> ${escapeHtml(item.openingLatitude && item.openingLongitude ? `${item.openingLatitude}, ${item.openingLongitude}` : item.openingAddress || "Location unavailable")}</span>
+                      ${item.openingAddress ? `<span><strong>Address:</strong> ${escapeHtml(item.openingAddress)}</span>` : ""}
                       <span><strong>Status:</strong> Closing details are still pending.</span>
                     </div>
                   `

@@ -30,6 +30,7 @@
         <a class="nav-link" href="/">Owner Panel</a>
         <a class="nav-link active" href="/admin.html">Admin Dashboard</a>
         <a class="nav-link" href="/employees.html">User Panel</a>
+        <a class="nav-link" href="/providers.html">Car Providers &amp; Drivers</a>
         <button id="logout-button" class="ghost-button" type="button">Logout</button>
       </nav>
     </header>
@@ -42,7 +43,7 @@
             <h2>Add Or Update Cars</h2>
           </div>
           <div id="car-status" class="status-banner info">
-            Add a car record here. Owner duty slips will auto-fill driver details from this list.
+            Add providers in Car Providers &amp; Drivers, then assign each car to its owner here. Drivers are managed separately.
           </div>
           <form id="car-form" class="form-grid">
             <label>
@@ -56,27 +57,23 @@
               />
             </label>
             <label>
-              Driver Name
+              Car Model
               <input
-                id="car-driver-name"
+                id="car-model"
                 type="text"
-                name="driver_name"
-                placeholder="Assigned driver"
+                name="model"
+                placeholder="Vehicle model"
                 required
               />
             </label>
-            <label class="full-width">
-              Driver Phone Number
-              <input
-                id="car-phone"
-                type="tel"
-                name="phone"
-                placeholder="10-digit Indian number, +91 added automatically"
-                required
-              />
+            <label>
+              Car Owner / Provider
+              <select id="car-provider" name="providerId" required>
+                <option value="">Select car owner / provider</option>
+              </select>
             </label>
             <div class="full-width button-row">
-              <button id="save-car-button" type="submit" class="primary-button">Add Car</button>
+              <button id="save-car-button" type="submit" class="primary-button">Save Car</button>
               <button id="cancel-car-edit" type="button" class="ghost-button" hidden>
                 Cancel Edit
               </button>

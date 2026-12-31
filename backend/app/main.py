@@ -11,11 +11,14 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from pymongo.errors import PyMongoError
 from starlette.middleware.wsgi import WSGIMiddleware
 from .config import settings
-from .database import client, ensure_indexes
+from .database import MongoConfigurationError, client, ensure_indexes, ping_database
 from .routers import auth, bookings, dispatch, employees, maps, resources
 
 log = logging.getLogger("tic-api")
@@ -52,7 +55,11 @@ def mount_duty_slip_app() -> None:
         os.environ["TIC_UPLOADS_DIR"] = "/tmp/tic-duty-slip-uploads"
         os.environ["SESSION_COOKIE_SECURE"] = "true"
 
-    repo_root = Path(__file__).resolve().parents[2]
+    # WSGIMiddleware can receive Vercel's root_path and append the mount path
+    # again. Give the Flask app its canonical public prefix directly.
+    os.environ["DUTY_SLIP_MOUNT_PREFIX"] = "/duty-slip"
+
+    repo_root = Path(os.getenv("TIC_APP_REPO_ROOT") or Path(__file__).resolve().parents[2])
     duty_backend = repo_root / "TIC DUTY SLIP REGISTER whatsapp fASTER" / "backend"
     duty_app_file = duty_backend / "app.py"
     if not duty_app_file.is_file():
@@ -75,6 +82,21 @@ def mount_duty_slip_app() -> None:
 
 mount_duty_slip_app()
 
+APP_REPO_ROOT = Path(os.getenv("TIC_APP_REPO_ROOT") or Path(__file__).resolve().parents[2])
+STAFF_PORTAL_DIST = APP_REPO_ROOT / "frontend" / "tic-staff-portal" / "dist"
+if (STAFF_PORTAL_DIST / "index.html").is_file():
+    app.mount("/staff/assets", StaticFiles(directory=STAFF_PORTAL_DIST / "assets"), name="staff-portal-assets")
+
+    @app.get("/staff", include_in_schema=False)
+    def staff_portal_root():
+        return FileResponse(STAFF_PORTAL_DIST / "index.html")
+
+    @app.get("/staff/{portal_path:path}", include_in_schema=False)
+    def staff_portal_page(portal_path: str):
+        if portal_path.startswith("assets/"):
+            raise HTTPException(404, "Staff Portal asset not found.")
+        return FileResponse(STAFF_PORTAL_DIST / "index.html")
+
 
 @app.get("/", tags=["system"])
 def service_index():
@@ -92,11 +114,17 @@ app.include_router(dispatch.router)
 
 @app.get("/health", tags=["system"])
 def health():
-    client.admin.command("ping")
+    try:
+        ping_database()
+    except (MongoConfigurationError, PyMongoError):
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
     return {"status": "ok", "database": "ok"}
 
 
 @app.get("/api/v1/health", tags=["system"])
 def api_health():
-    client.admin.command("ping")
+    try:
+        ping_database()
+    except (MongoConfigurationError, PyMongoError):
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
     return {"status": "ok", "database": "ok"}

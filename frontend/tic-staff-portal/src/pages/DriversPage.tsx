@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import type { PortalDriver } from '../types';
@@ -18,10 +18,53 @@ export function DriversPage() {
     ? ['super-admin', 'admin', 'fleet-manager', 'booking-manager'].includes(user.role)
     : false;
 
-  const updateDriver = (id: string, updates: Partial<PortalDriver>, label: string) => {
-    setDrivers((prev) => prev.map((d) => (d.id === id ? { ...d, ...updates } : d)));
-    logActivity('Updated Driver', 'Drivers', label);
-    notify('Driver updated', label);
+  useEffect(() => {
+    let active = true;
+    fetch('/duty-slip/api/drivers', { credentials: 'include', cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Could not load the shared Duty Slip driver list.');
+        const payload = await response.json();
+        if (!active) return;
+        const sharedDrivers: PortalDriver[] = (payload.drivers || []).map((driver: {
+          id: string; name: string; contactNumber?: string; isActive?: boolean;
+        }) => ({
+          id: `duty-slip-driver-${driver.id}`,
+          employeeId: 'Duty Slip Driver',
+          name: driver.name,
+          phone: driver.contactNumber || '',
+          licenceNumber: 'Not recorded',
+          licenceExpiry: 'Not recorded',
+          availability: driver.isActive === false ? 'On Leave' : 'Available',
+          totalTrips: 0,
+          rating: 0,
+          experienceYears: 0,
+        }));
+        setDrivers(sharedDrivers);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [setDrivers]);
+
+  const updateDriver = async (id: string, updates: Partial<PortalDriver>, label: string) => {
+    const driverId = id.replace(/^duty-slip-driver-/, '');
+    const current = drivers.find((driver) => driver.id === id);
+    if (!current) return;
+    try {
+      const response = await fetch(`/duty-slip/api/drivers/${encodeURIComponent(driverId)}`, {
+        method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: updates.name ?? current.name,
+          contactNumber: updates.phone ?? current.phone,
+          isActive: updates.availability ? updates.availability !== 'On Leave' : current.availability !== 'On Leave',
+        }),
+      });
+      if (!response.ok) throw new Error('Driver update failed.');
+      setDrivers((prev) => prev.map((driver) => driver.id === id ? { ...driver, ...updates } : driver));
+      logActivity('Updated Driver', 'Drivers', label);
+      notify('Driver updated', label);
+    } catch {
+      notify('Driver update failed', 'Check the connection and try again.', 'error');
+    }
   };
 
   return (

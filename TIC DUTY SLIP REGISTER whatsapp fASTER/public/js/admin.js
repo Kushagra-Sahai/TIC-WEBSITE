@@ -5,8 +5,8 @@ const carCount = document.getElementById("car-count");
 const saveCarButton = document.getElementById("save-car-button");
 const cancelCarEditButton = document.getElementById("cancel-car-edit");
 const carNumberInput = document.getElementById("car-number");
-const carDriverNameInput = document.getElementById("car-driver-name");
-const carPhoneInput = document.getElementById("car-phone");
+const carModelInput = document.getElementById("car-model");
+const carProviderSelect = document.getElementById("car-provider");
 const filterForm = document.getElementById("filter-form");
 const filterSlip = document.getElementById("filter-slip");
 const filterDate = document.getElementById("filter-date");
@@ -21,29 +21,9 @@ const closeModal = document.getElementById("close-modal");
 
 const state = {
   cars: [],
+  providers: [],
   editingCarNumber: "",
 };
-
-function normalizeIndianPhone(value) {
-  const raw = String(value || "").trim();
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) {
-    return "";
-  }
-  if (digits.length === 10) {
-    return `+91${digits}`;
-  }
-  if (digits.length === 11 && digits.startsWith("0")) {
-    return `+91${digits.slice(1)}`;
-  }
-  if (digits.length === 12 && digits.startsWith("91")) {
-    return `+${digits}`;
-  }
-  if (raw.startsWith("+")) {
-    return `+${digits}`;
-  }
-  return digits;
-}
 
 function escapeHtml(value) {
   return String(value || "")
@@ -69,7 +49,7 @@ function setCarStatus(message, type = "info") {
   carStatus.innerHTML = message;
 }
 
-function resetCarForm(message = "Add a car record here. Owner duty slips will auto-fill driver details from this list.", type = "info") {
+function resetCarForm(message = "Choose the car owner / provider. Add or edit drivers separately in Car Providers & Drivers.", type = "info") {
   state.editingCarNumber = "";
   carForm.reset();
   saveCarButton.textContent = "Add Car";
@@ -85,8 +65,8 @@ function startEditingCar(carNumber) {
 
   state.editingCarNumber = car.car_number;
   carNumberInput.value = car.car_number;
-  carDriverNameInput.value = car.driver_name;
-  carPhoneInput.value = car.phone;
+  carModelInput.value = car.model || "";
+  carProviderSelect.value = car.providerId || "";
   saveCarButton.textContent = "Save Changes";
   cancelCarEditButton.hidden = false;
   setCarStatus(
@@ -105,18 +85,20 @@ function renderCars(cars = []) {
 
   carList.innerHTML = cars
     .map(
-      (car) => `
+      (car) => {
+        const provider = state.providers.find((item) => item.id === car.providerId);
+        return `
         <article class="dashboard-item">
           <div class="dashboard-top">
             <div>
               <h3>${escapeHtml(car.car_number)}</h3>
-              <p class="help-text">${escapeHtml(car.driver_name)}</p>
+              <p class="help-text">${escapeHtml(car.model || "Model not recorded")}</p>
             </div>
-            <span class="chip pending">Car Record</span>
+            <span class="chip pending">${escapeHtml(provider?.name || "Needs provider assignment")}</span>
           </div>
           <div class="detail-list">
-            <span><strong>Driver Name:</strong> ${escapeHtml(car.driver_name)}</span>
-            <span><strong>Driver Phone:</strong> ${escapeHtml(car.phone)}</span>
+            <span><strong>Car Owner / Provider:</strong> ${escapeHtml(provider?.name || "Needs provider assignment")}</span>
+            <span><strong>Driver:</strong> Assigned separately on each duty slip</span>
           </div>
           <div class="button-row">
             <button
@@ -128,7 +110,8 @@ function renderCars(cars = []) {
             </button>
           </div>
         </article>
-      `,
+      `;
+      },
     )
     .join("");
 
@@ -141,14 +124,35 @@ function renderCars(cars = []) {
 
 async function loadCars() {
   try {
-    const response = await window.Auth.apiFetch("/api/cars");
-    const payload = await response.json();
-    if (!response.ok) {
-      throw new Error(payload.error || "Unable to load cars.");
+    const [carsResponse, providersResponse] = await Promise.all([
+      window.Auth.apiFetch("/api/cars"),
+      window.Auth.apiFetch("/api/providers"),
+    ]);
+    const [carsPayload, providersPayload] = await Promise.all([
+      carsResponse.json(),
+      providersResponse.json(),
+    ]);
+    if (!carsResponse.ok || !providersResponse.ok) {
+      throw new Error(carsPayload.error || providersPayload.error || "Unable to load cars and providers.");
     }
 
-    state.cars = payload.cars || [];
+    const selectedProviderId = carProviderSelect.value;
+    state.providers = providersPayload.providers || [];
+    carProviderSelect.innerHTML = [
+      '<option value="">Select car owner / provider</option>',
+      ...state.providers
+        .filter((provider) => provider.isActive)
+        .map((provider) => `<option value="${escapeHtml(provider.id)}">${escapeHtml(provider.name)}</option>`),
+    ].join("");
+    const defaultProviderId = providersPayload.defaultProviderId || state.providers.find((provider) => provider.name?.trim().toLowerCase() === "amit sahai")?.id;
+    carProviderSelect.value = state.providers.some((provider) => provider.id === selectedProviderId && provider.isActive)
+      ? selectedProviderId
+      : defaultProviderId || "";
+    state.cars = carsPayload.cars || [];
     renderCars(state.cars);
+    if (!state.providers.some((provider) => provider.isActive)) {
+      setCarStatus('Add an active provider in <a href="/providers.html">Car Providers &amp; Drivers</a> before adding a car.', "info");
+    }
   } catch (error) {
     if (error.message === "AUTH_REQUIRED") {
       return;
@@ -296,10 +300,10 @@ carForm.addEventListener("submit", async (event) => {
 
   const payload = {
     car_number: carNumberInput.value,
-    driver_name: carDriverNameInput.value,
-    phone: normalizeIndianPhone(carPhoneInput.value),
+    model: carModelInput.value,
+    providerId: carProviderSelect.value,
+    isActive: true,
   };
-  carPhoneInput.value = payload.phone;
   const isEditing = Boolean(state.editingCarNumber);
   const url = isEditing
     ? `/api/cars/${encodeURIComponent(state.editingCarNumber)}`
@@ -326,7 +330,7 @@ carForm.addEventListener("submit", async (event) => {
 
     await loadCars();
     resetCarForm(
-      `Car <strong>${escapeHtml(result.car?.car_number || payload.car_number)}</strong> saved. Future duty slips will use the updated driver details.`,
+      `Car <strong>${escapeHtml(result.car?.car_number || payload.car_number)}</strong> is assigned to its selected provider. Choose a driver separately on each duty slip.`,
       "success",
     );
   } catch (error) {
@@ -344,10 +348,6 @@ filterForm.addEventListener("submit", async (event) => {
 
 cancelCarEditButton.addEventListener("click", () => {
   resetCarForm();
-});
-
-carPhoneInput.addEventListener("blur", () => {
-  carPhoneInput.value = normalizeIndianPhone(carPhoneInput.value);
 });
 
 resetFiltersButton.addEventListener("click", async () => {

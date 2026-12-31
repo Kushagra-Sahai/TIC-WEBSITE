@@ -147,6 +147,52 @@ DATA_LOCK = RLock()
 DATA_LOCK_FILE = DATA_DIR / ".storage.lock"
 DATA_LOCK_DEPTH = 0
 MYSQL_STORAGE: MySQLStorage | None = None
+SHARED_MONGO_CLIENT = None
+
+
+def shared_mongo_enabled() -> bool:
+    configured_backend = clean_text(os.environ.get("TIC_STORAGE_BACKEND")).lower()
+    return configured_backend == "mongo" or (
+        configured_backend != "mysql"
+        and os.environ.get("VERCEL") == "1"
+        and bool(os.environ.get("MONGO_URL") or os.environ.get("MONGODB_URI"))
+    )
+
+
+def shared_mongo_collection(file_path: Path):
+    """Use Atlas for fleet records that must be shared across Vercel workers."""
+    global SHARED_MONGO_CLIENT
+    names = {
+        PROVIDERS_FILE: "providers", CARS_FILE: "cars", DRIVERS_FILE: "drivers",
+        EMPLOYEES_FILE: "employees", SLIPS_FILE: "slips", SUBMISSIONS_FILE: "submissions",
+    }
+    name = names.get(file_path)
+    if not name:
+        return None
+    if SHARED_MONGO_CLIENT is None:
+        from pymongo import MongoClient
+        uri = clean_text(os.environ.get("MONGO_URL") or os.environ.get("MONGODB_URI"))
+        if not uri:
+            raise StorageError("MongoDB Atlas is not configured for shared fleet storage.")
+        SHARED_MONGO_CLIENT = MongoClient(uri, serverSelectionTimeoutMS=5000)
+    database_name = clean_text(os.environ.get("MONGO_DATABASE")) or "tic"
+    return SHARED_MONGO_CLIENT[database_name][f"duty_slip_{name}"]
+
+
+def shared_mongo_upload_bucket():
+    from gridfs import GridFSBucket
+    shared_mongo_collection(PROVIDERS_FILE)  # Initialize the shared client lazily.
+    database_name = clean_text(os.environ.get("MONGO_DATABASE")) or "tic"
+    return GridFSBucket(SHARED_MONGO_CLIENT[database_name], bucket_name="duty_slip_uploads")
+
+
+def mongo_record_key(file_path: Path, record: dict[str, Any]) -> str:
+    keys = {
+        PROVIDERS_FILE: ("id", "providerId"), CARS_FILE: ("car_number", "carNumber"),
+        DRIVERS_FILE: ("id", "driverId"), EMPLOYEES_FILE: ("id", "username"),
+        SLIPS_FILE: ("slipNo", "slip_no"), SUBMISSIONS_FILE: ("slipNo", "slip_no"),
+    }[file_path]
+    return clean_text(next((record.get(name) for name in keys if record.get(name)), ""))
 BACKUP_LOCK = RLock()
 BACKUP_TIMER: Timer | None = None
 BACKUP_RUNNING = False
@@ -371,6 +417,18 @@ def ensure_storage() -> None:
 
 def read_json(file_path: Path) -> list[dict[str, Any]]:
     ensure_storage()
+    if shared_mongo_enabled() and file_path in {PROVIDERS_FILE, CARS_FILE, DRIVERS_FILE, EMPLOYEES_FILE, SLIPS_FILE, SUBMISSIONS_FILE}:
+        collection = shared_mongo_collection(file_path)
+        records = [item["record"] for item in collection.find({}, {"record": 1}) if isinstance(item.get("record"), dict)]
+        if records:
+            return records
+        with data_lock():
+            raw = file_path.read_text(encoding="utf-8").strip()
+        legacy = json.loads(raw) if raw else []
+        if legacy:
+            write_json(file_path, legacy, sync_excel=False)
+            return legacy
+        return []
     collection = mysql_collection_for_path(file_path)
     if collection:
         try:
@@ -402,6 +460,19 @@ def write_json(
     sync_excel: bool = True,
 ) -> None:
     ensure_storage()
+    if shared_mongo_enabled() and file_path in {PROVIDERS_FILE, CARS_FILE, DRIVERS_FILE, EMPLOYEES_FILE, SLIPS_FILE, SUBMISSIONS_FILE}:
+        collection = shared_mongo_collection(file_path)
+        keys = []
+        for record in payload:
+            key = mongo_record_key(file_path, record)
+            if key:
+                keys.append(key)
+                collection.replace_one({"_id": key}, {"_id": key, "record": record}, upsert=True)
+        collection.delete_many({"_id": {"$nin": keys}})
+        if sync_excel:
+            schedule_excel_sync()
+        schedule_google_drive_backup(f"{file_path.stem} updated")
+        return
     collection = mysql_collection_for_path(file_path)
     if collection:
         try:
@@ -1759,6 +1830,25 @@ def find_default_provider(providers: list[dict[str, Any]]) -> dict[str, Any] | N
     return next((p for p in providers if clean_text(p.get("name")).casefold() == "amit sahai" and p.get("isActive") is not False), None)
 
 
+def ensure_default_provider_record() -> list[dict[str, Any]]:
+    """Keep Amit available as the default car owner for the fleet register."""
+    with data_lock():
+        providers = [normalize_provider_record(item) for item in read_json(PROVIDERS_FILE)]
+        amit = next((item for item in providers if clean_text(item.get("name")).casefold() == "amit sahai"), None)
+        if amit:
+            if amit.get("contactNumber") != "9795903030" or amit.get("isActive") is False:
+                amit["contactNumber"] = "9795903030"
+                amit["isActive"] = True
+                amit["updatedAt"] = timestamp_now()
+                write_json(PROVIDERS_FILE, providers, sync_excel=False)
+            return providers
+        now = timestamp_now()
+        providers.append({"id": uuid.uuid4().hex, "name": "Amit Sahai", "contactNumber": "9795903030",
+                          "isActive": True, "createdAt": now, "updatedAt": now})
+        write_json(PROVIDERS_FILE, providers, sync_excel=False)
+        return providers
+
+
 def driver_token_from_record(record: dict[str, Any] | None) -> str:
     if not record:
         return ""
@@ -2180,6 +2270,24 @@ def safe_next_path(value: str) -> str:
 
 def current_request_path() -> str:
     return request.full_path.rstrip("?")
+
+
+def application_script_root() -> str:
+    """Return one canonical mount prefix for standalone and proxy deployments.
+
+    Vercel can carry the requested mount path in ASGI ``root_path``, then
+    Starlette's mount adds it again for this WSGI child. Collapse that duplicate
+    so Flask redirects and generated asset URLs keep one ``/duty-slip``.
+    """
+    configured_prefix = clean_text(os.getenv("DUTY_SLIP_MOUNT_PREFIX"))
+    if configured_prefix:
+        return "/" + configured_prefix.strip("/")
+
+    prefix = clean_text(request.script_root).rstrip("/")
+    mount = "/duty-slip"
+    while prefix.endswith(mount + mount):
+        prefix = prefix[: -len(mount)]
+    return prefix
 
 
 def excel_column_name(index: int) -> str:
@@ -3095,6 +3203,14 @@ def remove_uploaded_file(file_url: str | None) -> None:
     if target is None:
         return
 
+    if shared_mongo_enabled():
+        relative_name = target.relative_to(UPLOADS_DIR.resolve()).as_posix()
+        bucket = shared_mongo_upload_bucket()
+        for stored in bucket.find({"metadata.path": relative_name}):
+            bucket.delete(stored._id)
+        target.unlink(missing_ok=True)
+        return
+
     if not target.exists() or not target.is_file():
         return
 
@@ -3302,7 +3418,14 @@ def save_image(
     convert_uploaded_image_to_jpeg(file_storage, destination)
     if not destination.exists() or destination.stat().st_size <= 0:
         raise ValueError("Image upload could not be saved. Please capture and upload again.")
-    return f"/uploads/{destination.relative_to(UPLOADS_DIR).as_posix()}"
+    relative_name = destination.relative_to(UPLOADS_DIR).as_posix()
+    if shared_mongo_enabled():
+        with destination.open("rb") as image_file:
+            shared_mongo_upload_bucket().upload_from_stream(
+                relative_name, image_file, metadata={"path": relative_name, "contentType": "image/jpeg"}
+            )
+        destination.unlink(missing_ok=True)
+    return f"/uploads/{relative_name}"
 
 
 def build_dashboard_rows(
@@ -3681,8 +3804,10 @@ def create_app() -> Flask:
 
     @app.after_request
     def prevent_stale_dynamic_responses(response):
+        portal_embed = request.args.get("portalEmbed") == "1"
+        frame_ancestors = "'self'" if portal_embed else "'none'"
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if portal_embed else "DENY"
         response.headers.setdefault("Referrer-Policy", "no-referrer" if request.path.startswith("/d/") else "same-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(self), microphone=()")
         # Every script and stylesheet is same-origin and external to the HTML,
@@ -3697,7 +3822,7 @@ def create_app() -> Flask:
             "img-src 'self' blob:; "
             "media-src 'self' blob:; "
             "connect-src 'self'; "
-            "frame-ancestors 'none'; "
+            f"frame-ancestors {frame_ancestors}; "
             "base-uri 'self'; "
             "form-action 'self'",
         )
@@ -3711,10 +3836,20 @@ def create_app() -> Flask:
         # The self-hosted TIC site mounts this Flask app at /duty-slip/ and
         # strips that prefix before proxying to Flask. Restore it for browser
         # links and assets while keeping direct standalone hosting at / intact.
-        prefix = clean_text(request.script_root).rstrip("/")
-        if prefix and response.mimetype == "text/html":
+        prefix = application_script_root()
+        if prefix and response.mimetype == "text/html" and not 300 <= response.status_code < 400:
+            # send_from_directory marks responses as direct-passthrough. The
+            # HTML path rewrite below needs a buffered response, otherwise
+            # get_data() raises and the login page becomes a 500.
+            response.direct_passthrough = False
             html = response.get_data(as_text=True)
-            if not re.search(r"<base\b", html, flags=re.IGNORECASE):
+            has_base_tag = re.search(r"<base\b", html, flags=re.IGNORECASE) is not None
+            html = re.sub(
+                r'(?P<attr>\b(?:href|src|action)\s*=\s*)(?P<quote>["\'])/(?P<path>[^/])',
+                lambda match: f'{match.group("attr")}{match.group("quote")}{prefix}/{match.group("path")}',
+                html,
+            )
+            if not has_base_tag:
                 html = re.sub(
                     r"<head(\s*[^>]*)>",
                     lambda match: f'<head{match.group(1)}><base href="{prefix}/">',
@@ -3722,11 +3857,6 @@ def create_app() -> Flask:
                     count=1,
                     flags=re.IGNORECASE,
                 )
-            html = re.sub(
-                r'(?P<attr>\b(?:href|src|action)\s*=\s*)(?P<quote>["\'])/(?P<path>[^/])',
-                lambda match: f'{match.group("attr")}{match.group("quote")}{prefix}/{match.group("path")}',
-                html,
-            )
             response.set_data(html)
         if (
             MYSQL_STORAGE
@@ -3756,7 +3886,10 @@ def create_app() -> Flask:
     # by non-technical staff, and an expired token surfaced as a confusing
     # "sign in again" error during ordinary work.
     def login_redirect_response():
-        return redirect(f"{request.script_root.rstrip('/')}/login?{urlencode({'next': current_request_path()})}")
+        query = {"next": current_request_path()}
+        if request.args.get("portalEmbed") == "1":
+            query["portalEmbed"] = "1"
+        return redirect(f"{application_script_root()}/login?{urlencode(query)}")
 
     def current_session_role() -> str:
         role = clean_text(session.get("role")).lower()
@@ -3818,7 +3951,7 @@ def create_app() -> Flask:
             app.logger.warning("Audit-log write failed: %s", exc)
 
     def role_home_path(role: str) -> str:
-        return f"{request.script_root.rstrip('/')}/"
+        return f"{application_script_root()}/"
 
     def post_login_redirect_path(role: str, next_path: str) -> str:
         if role != "admin" and (
@@ -3828,7 +3961,7 @@ def create_app() -> Flask:
             return role_home_path(role)
         if next_path in {"/", "/user.html"} or next_path.startswith("/login"):
             return role_home_path(role)
-        prefix = request.script_root.rstrip("/")
+        prefix = application_script_root()
         if prefix and not next_path.startswith(f"{prefix}/") and next_path != prefix:
             return f"{prefix}{next_path}"
         return next_path
@@ -3973,7 +4106,7 @@ def create_app() -> Flask:
                     return jsonify(
                         {
                             "error": login_error,
-                            "loginUrl": f"{request.script_root.rstrip('/')}/login?{urlencode({'next': current_request_path()})}",
+                            "loginUrl": f"{application_script_root()}/login?{urlencode({'next': current_request_path()})}",
                         }
                     ), 401
                 return login_redirect_response()
@@ -4000,7 +4133,8 @@ def create_app() -> Flask:
 
     @app.get("/login.html")
     def login_page_alias():
-        return redirect(f"{request.script_root.rstrip('/')}/login")
+        embed_query = "?portalEmbed=1" if request.args.get("portalEmbed") == "1" else ""
+        return redirect(f"{application_script_root()}/login{embed_query}")
 
     @app.get("/")
     @staff_required
@@ -4016,6 +4150,11 @@ def create_app() -> Flask:
     @admin_required
     def admin_page():
         return send_from_directory(PUBLIC_DIR, "admin.html")
+
+    @app.get("/providers.html")
+    @admin_required
+    def providers_page():
+        return send_from_directory(PUBLIC_DIR, "providers.html")
 
     @app.get("/employees.html")
     @admin_required
@@ -4056,6 +4195,13 @@ def create_app() -> Flask:
     def uploaded_file(filename: str):
         if not can_access_upload(filename):
             return "You do not have permission to view this image.", 403
+        if shared_mongo_enabled():
+            bucket = shared_mongo_upload_bucket()
+            stored = next(iter(bucket.find({"metadata.path": filename}).sort("uploadDate", -1).limit(1)), None)
+            if stored is None:
+                return "File not found.", 404
+            download = bucket.open_download_stream(stored._id)
+            return send_file(BytesIO(download.read()), mimetype="image/jpeg", download_name=Path(filename).name)
         target = resolve_upload_path(filename)
         if target is None:
             return "File not found.", 404
@@ -4298,7 +4444,7 @@ def create_app() -> Flask:
     @app.get("/api/providers")
     @staff_required
     def list_providers():
-        providers = [normalize_provider_record(item) for item in read_json(PROVIDERS_FILE)]
+        providers = ensure_default_provider_record()
         cars = read_cars()
         slips = read_json(SLIPS_FILE)
         for provider in providers:
@@ -4457,7 +4603,9 @@ def create_app() -> Flask:
     @staff_required
     def list_cars():
         restore_fleet_cache_if_missing(app.logger)
-        return jsonify({"ok": True, "cars": read_cars()})
+        providers = {item["id"]: item["name"] for item in (normalize_provider_record(row) for row in read_json(PROVIDERS_FILE))}
+        cars = [{**car, "providerName": providers.get(car.get("providerId", ""), "")} for car in read_cars()]
+        return jsonify({"ok": True, "cars": cars})
 
     @app.post("/api/cars")
     @admin_required
@@ -5031,7 +5179,7 @@ def create_app() -> Flask:
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 
-        base_url = f"{request.host_url.rstrip('/')}{request.script_root}/"
+        base_url = f"{request.host_url.rstrip('/')}{application_script_root()}/"
         excel_file = ensure_monthly_excel_workbook(year, month, base_url)
         record_audit("download", "excel_export", f"{year}-{month:02d}", fileName=excel_file.name)
         with excel_file.open("rb") as source:

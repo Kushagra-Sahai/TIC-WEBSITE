@@ -26,20 +26,17 @@ In Vercel, set `CORS_ORIGINS` to the Render site origin
 (`https://tic-website-86gk.onrender.com`; include any custom site origin as a
 comma-separated value too).
 
-Vercel functions have temporary local storage. Configure the Duty Slip app to
-use its MySQL backend (`TIC_STORAGE_BACKEND=mysql` plus `DATABASE_URL` or the
-`MYSQL_*` connection variables) before using it for live records. A JSON store
-under `/tmp` is only temporary and is not durable across Vercel instances.
-The main FastAPI business routes also require a reachable external `MONGO_URL`
-in Vercel; the Docker-only hostname `mongo` is not reachable from Vercel. Vercel
-does not run Mongo index setup during function startup, so provision indexes
-separately before relying on those Mongo-backed routes.
+Vercel functions have temporary local storage. Duty Slip records and photos use
+the configured external MongoDB Atlas database instead; the `mongo` hostname
+in Compose is only for Ubuntu. The Staff Portal is built during Vercel deploy
+and served at `/staff/`. The Docker image builds and serves the same portal for
+Ubuntu. Do not rely on `/tmp` for live records or uploads.
 
 This stack serves the existing React site through Nginx and stores enquiries in MongoDB and uploaded files in a Docker volume on the host. It does not use cloud database or file storage. MongoDB is only on an internal Docker network and has no published host port.
 
 ## Prerequisites and secrets
 
-Use a Linux server with Docker Compose v2. Point `example.com`, `www.example.com`, and `api.example.com` A/AAAA records at the server. Enable DNSSEC at the authoritative DNS provider, publish CAA records for the certificate authority you use, and disable DNS zone transfers to untrusted hosts. Permit inbound TCP 80 and 443 only; keep SSH restricted to trusted administrator addresses or a VPN. Do not create public DNS records for MongoDB.
+Use a 64-bit Ubuntu server with Docker Compose v2. Start with at least 2 CPU cores, 4 GB RAM, and 30 GB SSD; increase disk space for photos and backups. Point `example.com`, `www.example.com`, and `api.example.com` A/AAAA records at the server. Permit inbound TCP 80 and 443; restrict SSH to trusted administrator addresses or a VPN. Do not create public DNS records for MongoDB.
 
 Copy the workspace-root `.env.example` to the workspace-root `.env`, set `DOMAIN`, and replace the secret placeholders. This single environment file configures both the FastAPI and Duty Slip services; Duty Slip values use the `DUTY_SLIP_` prefix. Generate long random secrets with `openssl rand -hex 32`. Create a Werkzeug password hash for `DUTY_SLIP_ADMIN_PASSWORD_HASH` with `python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash(input('Password: ')))"`. Keep `.env` owner-readable only and out of version control. MongoDB creates a separate application user limited to read/write access on the TIC database; only the backup and Mongo health-check containers use the root credential.
 
@@ -47,9 +44,9 @@ The FastAPI super-admin is provisioned interactively with `python scripts/create
 
 ## Certificates and startup
 
-Place a valid certificate covering the apex, `www`, and `api` names at `deploy/certs/fullchain.pem` and its private key at `deploy/certs/privkey.pem`, readable by the Nginx container. Obtain and renew certificates using the certificate authority and process approved for the server; schedule renewal before expiry and reload Nginx after certificate replacement. Nginx redirects HTTP to HTTPS. Since Nginx expects certificates at startup, install the first certificate before starting the stack.
+Place a valid certificate covering the apex, `www`, and `api` names at `deploy/certs/fullchain.pem` and its private key at `deploy/certs/privkey.pem`, readable by the Nginx container. Obtain the first certificate before startup and arrange renewal. Nginx redirects HTTP to HTTPS.
 
-Start with `docker compose up -d --build`. Check `docker compose ps` and `docker compose logs --tail=100 nginx api mongo backup`. The public health endpoint is `https://api.example.com/health`. App and proxy logs go to Docker logs; MongoDB health checks ping the database. Configure host monitoring to alert on filesystem usage, container health/restarts, and age of the newest backup directory. Configure Docker log rotation in the host daemon settings.
+Start with `docker compose up -d --build`. Check `docker compose ps` and `docker compose logs --tail=100 nginx api duty-slip mongo backup`. The Staff Portal is at `https://www.example.com/staff/login`; Duty Slip is at `/duty-slip/`. The API health endpoint is `https://api.example.com/health`. MongoDB is private on Docker's internal network; its named volume survives container rebuilds. Back up the volume and the configured backup directory before upgrades.
 
 ## Data and backups
 

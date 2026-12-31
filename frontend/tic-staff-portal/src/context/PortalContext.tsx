@@ -134,11 +134,40 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let fleetTimer: ReturnType<typeof setInterval> | undefined;
+    const refreshSharedFleet = async () => {
+      try {
+        const [carsResponse, driversResponse] = await Promise.all([
+          fetch('/duty-slip/api/cars', { credentials: 'include', cache: 'no-store' }),
+          fetch('/duty-slip/api/drivers', { credentials: 'include', cache: 'no-store' }),
+        ]);
+        if (!carsResponse.ok || !driversResponse.ok) return;
+        const [carData, driverData] = await Promise.all([carsResponse.json(), driversResponse.json()]);
+        if (!active) return;
+        setVehicles((carData.cars || []).map((car: { car_number: string; model?: string; isActive?: boolean; providerName?: string }) => ({
+          id: `duty-slip-car-${car.car_number}`, registrationNumber: car.car_number,
+          model: car.model || 'Model not recorded', category: car.providerName || 'Duty Slip Fleet',
+          passengers: 4, luggage: 'Not recorded', ac: false, amenities: [], rateLocal: 'Not recorded', ratePerKm: 0,
+          availability: car.isActive === false ? 'Inactive' as const : 'Available' as const, maintenanceStatus: 'Managed in Duty Slip fleet',
+          lastServiceDate: '', odometerKm: 0, photoLabel: 'Fleet vehicle',
+        })));
+        setDrivers((driverData.drivers || []).map((driver: { id: string; name: string; contactNumber?: string; isActive?: boolean }) => ({
+          id: `duty-slip-driver-${driver.id}`, employeeId: 'Duty Slip Driver', name: driver.name,
+          phone: driver.contactNumber || '', licenceNumber: 'Not recorded', licenceExpiry: 'Not recorded',
+          availability: driver.isActive === false ? 'On Leave' as const : 'Available' as const, totalTrips: 0, rating: 0, experienceYears: 0,
+        })));
+      } catch {
+        // Keep the last shared snapshot visible if the network is briefly unavailable.
+      }
+    };
     getSharedStaffSession()
       .then((res) => {
         if (!active) return;
         setUser(res.ok ? res.user ?? null : null);
         if (res.ok && res.user) {
+          void refreshSharedFleet();
+          fleetTimer = setInterval(refreshSharedFleet, 10000);
+          window.addEventListener('focus', refreshSharedFleet);
           try {
             sessionStorage.setItem(SESSION_KEY, JSON.stringify(res.user));
           } catch {
@@ -157,6 +186,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       });
     return () => {
       active = false;
+      if (fleetTimer) clearInterval(fleetTimer);
+      window.removeEventListener('focus', refreshSharedFleet);
     };
   }, []);
 

@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "backend/app/main.py": {
-      "includeFiles": "TIC DUTY SLIP REGISTER whatsapp fASTER/{backend,frontend,public}/**"
+      "includeFiles": "{TIC DUTY SLIP REGISTER whatsapp fASTER/backend/**,TIC DUTY SLIP REGISTER whatsapp fASTER/frontend/**,TIC DUTY SLIP REGISTER whatsapp fASTER/public/**,frontend/tic-staff-portal/dist/**}"
     }
-  }
+  },
+  "buildCommand": "npm install --prefix frontend/tic-staff-portal && npm run build --prefix frontend/tic-staff-portal"
 }

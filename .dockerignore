@@ -10,7 +10,8 @@
 **/.pytest_cache
 **/.venv
 **/venv
-**/data
+backend/data
+TIC DUTY SLIP REGISTER whatsapp fASTER/backend/data
 **/uploads
 **/.local-backups
 deploy/certs

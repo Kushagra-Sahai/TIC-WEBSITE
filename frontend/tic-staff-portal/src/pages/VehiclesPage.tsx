@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
@@ -16,12 +16,60 @@ export function VehiclesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [reg, setReg] = useState('');
   const [model, setModel] = useState('');
+  const [providerId, setProviderId] = useState('');
+  const [providers, setProviders] = useState<Array<{ id: string; name: string }>>([]);
   const [category, setCategory] = useState('SUV');
   const [passengers, setPassengers] = useState(6);
   const [ratePerKm, setRatePerKm] = useState(18);
   const [rateLocal, setRateLocal] = useState('₹4,000 / 8 hr');
 
   const canCreate = user ? canPerform(permissions, user.role, 'create') : false;
+
+  useEffect(() => {
+    let active = true;
+    const providerTimer = setInterval(() => {
+      fetch('/duty-slip/api/providers', { credentials: 'include', cache: 'no-store' })
+        .then((response) => response.ok ? response.json() : Promise.reject())
+        .then((payload) => {
+          if (!active) return;
+          setProviders(payload.providers || []);
+          setProviderId((current) => current || payload.defaultProviderId || payload.providers?.[0]?.id || '');
+        })
+        .catch(() => undefined);
+    }, 10000);
+    Promise.all([
+      fetch('/duty-slip/api/cars', { credentials: 'include', cache: 'no-store' }),
+      fetch('/duty-slip/api/providers', { credentials: 'include', cache: 'no-store' }),
+    ]).then(async ([carsResponse, providersResponse]) => {
+        if (!carsResponse.ok || !providersResponse.ok) throw new Error('Could not load the shared Duty Slip fleet.');
+        const [payload, providerPayload] = await Promise.all([carsResponse.json(), providersResponse.json()]);
+        if (!active) return;
+        setProviders(providerPayload.providers || []);
+        setProviderId(providerPayload.defaultProviderId || providerPayload.providers?.[0]?.id || '');
+        const sharedVehicles: PortalVehicle[] = (payload.cars || []).map((car: {
+          car_number: string; model?: string; isActive?: boolean; providerName?: string;
+        }) => ({
+          id: `duty-slip-car-${car.car_number}`,
+          registrationNumber: car.car_number,
+          model: car.model || 'Model not recorded',
+          category: car.providerName || 'Duty Slip Fleet',
+          passengers: 4,
+          luggage: 'Not recorded',
+          ac: false,
+          amenities: [],
+          rateLocal: 'Not recorded',
+          ratePerKm: 0,
+          availability: car.isActive === false ? 'Inactive' : 'Available',
+          maintenanceStatus: 'Managed in Duty Slip fleet',
+          lastServiceDate: '',
+          odometerKm: 0,
+          photoLabel: 'Fleet vehicle',
+        }));
+        setVehicles(sharedVehicles);
+      })
+      .catch(() => undefined);
+    return () => { active = false; clearInterval(providerTimer); };
+  }, [setVehicles]);
 
   if (id) {
     const vehicle = vehicles.find((v) => v.id === id);
@@ -41,10 +89,19 @@ export function VehiclesPage() {
     }
 
     const linkedTrips = bookings.filter((b) => b.vehicleId === vehicle.id);
-    const updateStatus = (availability: PortalVehicle['availability']) => {
-      setVehicles((prev) => prev.map((v) => (v.id === vehicle.id ? { ...v, availability } : v)));
-      logActivity('Updated Vehicle Status', 'Fleet', `${vehicle.registrationNumber} -> ${availability}`);
-      notify('Vehicle status updated', `${vehicle.registrationNumber} set to ${availability}.`);
+    const updateStatus = async (availability: PortalVehicle['availability']) => {
+      try {
+        const response = await fetch(`/duty-slip/api/cars/${encodeURIComponent(vehicle.registrationNumber)}`, {
+          method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isActive: availability !== 'Inactive' }),
+        });
+        if (!response.ok) throw new Error('Vehicle update failed.');
+        setVehicles((prev) => prev.map((v) => (v.id === vehicle.id ? { ...v, availability } : v)));
+        logActivity('Updated Vehicle Status', 'Fleet', `${vehicle.registrationNumber} -> ${availability}`);
+        notify('Vehicle status updated', `${vehicle.registrationNumber} set to ${availability}.`);
+      } catch {
+        notify('Vehicle update failed', 'Check the connection and try again.', 'error');
+      }
     };
 
     return (
@@ -134,13 +191,27 @@ export function VehiclesPage() {
     );
   }
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reg.trim() || !model.trim()) return;
+    if (!reg.trim() || !model.trim() || !providerId) {
+      notify('Choose a car provider', 'Add or select an active provider first.', 'error');
+      return;
+    }
+    try {
+      const response = await fetch('/duty-slip/api/cars', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ car_number: reg.trim().toUpperCase(), model: model.trim(), providerId, isActive: true }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save vehicle.');
+    } catch (error) {
+      notify('Vehicle was not saved', error instanceof Error ? error.message : 'Try again.', 'error');
+      return;
+    }
     const item: PortalVehicle = {
-      id: `veh-${Date.now()}`,
+      id: `duty-slip-car-${reg.trim().toUpperCase()}`,
       registrationNumber: reg.trim().toUpperCase(),
-      model: `${model.trim()} (Demo)`,
+      model: model.trim(),
       category,
       passengers: Number(passengers) || 4,
       luggage: '3 Bags',
@@ -156,7 +227,7 @@ export function VehiclesPage() {
     };
     setVehicles((prev) => [item, ...prev]);
     logActivity('Added Vehicle', 'Fleet', item.registrationNumber);
-    notify('Vehicle added', `${item.registrationNumber} added to fleet.`);
+    notify('Vehicle added', `${item.registrationNumber} added to the shared fleet.`);
     setCreateOpen(false);
     setReg('');
     setModel('');
@@ -276,6 +347,13 @@ export function VehiclesPage() {
             <div>
               <label className="block font-semibold mb-1">Registration No. *</label>
               <input required value={reg} onChange={(e) => setReg(e.target.value)} placeholder="UP65 XX 0000" className="w-full h-9 rounded-sm border border-slate-300 px-3 uppercase" />
+            </div>
+            <div className="col-span-2">
+              <label className="block font-semibold mb-1">Car Provider *</label>
+              <select required value={providerId} onChange={(e) => setProviderId(e.target.value)} className="w-full h-9 rounded-sm border border-slate-300 bg-white px-2.5">
+                <option value="">Select provider</option>
+                {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+              </select>
             </div>
             <div>
               <label className="block font-semibold mb-1">Category</label>
