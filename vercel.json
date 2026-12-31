@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "backend/app/main.py": {
-      "includeFiles": "TIC DUTY SLIP REGISTER whatsapp fASTER/{backend,public}/**"
+      "includeFiles": "TIC DUTY SLIP REGISTER whatsapp fASTER/{backend,frontend,public}/**"
     }
   }
 }
