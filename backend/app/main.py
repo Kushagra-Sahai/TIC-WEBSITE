@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 import importlib.util
+import logging
+import os
 import sys
 from pathlib import Path
 
@@ -16,10 +18,16 @@ from .config import settings
 from .database import client, ensure_indexes
 from .routers import auth, bookings, dispatch, employees, maps, resources
 
+log = logging.getLogger("tic-api")
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    ensure_indexes()
+    mongo_url_configured = bool(os.getenv("MONGO_URL") or os.getenv("MONGODB_URI"))
+    if mongo_url_configured:
+        ensure_indexes()
+    else:
+        log.warning("MongoDB URL is not configured; Mongo-backed API routes will be unavailable.")
     yield
     client.close()
 
@@ -32,6 +40,13 @@ app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), al
 
 def mount_duty_slip_app() -> None:
     """Serve the Flask Duty Slip app below /duty-slip in this FastAPI app."""
+    if os.getenv("VERCEL") == "1":
+        # Vercel's deployment bundle is read-only. The Flask app writes caches,
+        # JSON fallbacks, exports, and uploads during initialization and use.
+        os.environ["TIC_DATA_DIR"] = "/tmp/tic-duty-slip-data"
+        os.environ["TIC_UPLOADS_DIR"] = "/tmp/tic-duty-slip-uploads"
+        os.environ["SESSION_COOKIE_SECURE"] = "true"
+
     repo_root = Path(__file__).resolve().parents[2]
     duty_backend = repo_root / "TIC DUTY SLIP REGISTER whatsapp fASTER" / "backend"
     duty_app_file = duty_backend / "app.py"
